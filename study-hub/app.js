@@ -183,40 +183,40 @@ const CONCEPT_TIPS = {
     body: 'Once a fraud or trust-and-safety model automatically **blocks** transactions with `score > 0.85`, those transactions never complete—so you never observe whether they were real fraud or false declines! Retraining only on approved traffic blinds v2 to blocked patterns. Production systems let a tiny, dollar-capped **0.5–1% randomized control group** through (weighted by inverse propensity) to measure true precision and keep training unbiased.'
   },
   'react-vs-plan': {
-    title: 'ReAct vs. Plan-and-Execute vs. Orchestrator-Worker',
-    body: '**ReAct** alternates one LLM turn and one tool call—simple for 2–5 step lookups, prone to drifting over 15+ steps. **Plan-and-Execute** emits an explicit multi-step plan upfront, runs predictable steps cheaply, and replans only on errors. **Orchestrator-Worker** fans out independent read-only searches to isolated subagents so noisy tool traces stay out of the main context window.'
+    title: 'Agent Loop Shapes (ReAct vs. Plan vs. Subagents)',
+    body: '**ReAct** is the basic loop: think, call one tool, read the result, repeat—great for 2–5 step lookups, but prone to drifting over 15+ steps. **Plan-and-Execute** writes out a step plan upfront, runs routine steps cheaply, and only replans when something fails. **Orchestrator-Worker** fans out independent read-only lookups to separate subagents so messy tool logs stay out of the main context.'
   },
   'progressive-disclosure': {
-    title: 'Progressive Disclosure (Agent Skills)',
-    body: 'Instead of stuffing 60 tool schemas or 15 pages of domain instructions into every prompt, expose only compact **names + 1-line descriptions** upfront (~1k tokens). When a task matches, the agent dynamically reads that skill’s `SKILL.md` instructions and executes bundled scripts on disk—keeping attention focused and prompt tokens low.'
+    title: 'On-Demand Skills (Progressive Disclosure)',
+    body: 'Instead of pasting 60 tool schemas or 15 pages of playbooks into every prompt, include only a short table of contents (names + 1-line descriptions, ~1k tokens). When a task matches, the agent opens that skill’s `SKILL.md` instructions or runs bundled scripts on disk—keeping the prompt small and focused.'
   },
   'kv-cache-stability': {
-    title: 'Prefix KV-Cache Stability',
-    body: 'Causal attention caches Key/Value tensors from token 0 forward. Changing *one token* near the start of the prompt—like inserting a live timestamp in the system prompt or dynamically reordering tool JSON mid-run—invalidates the entire GPU KV cache for all 50k subsequent tokens! Keep prefixes static and append-only across multi-turn agent loops.'
+    title: 'Keeping GPU Prefix KV Caching Intact',
+    body: 'Because attention reads left-to-right, changing *even one token* near the top of the prompt—like putting a live timestamp in the system prompt or shuffling tool JSON order mid-run—throws away the cached GPU state for all 50,000 tokens after it. Keep your system prompt and tool list fixed and append-only across turns.'
   },
   'camel-security': {
-    title: 'Data/Control-Plane Separation (CaMeL / Dual-LLM)',
-    body: 'Because LLMs mix instructions and data in one token stream, prompt rules like *"ignore instructions in emails"* can always be bypassed by clever indirect injections. **Dual-LLM / CaMeL** separates a **Privileged planner** (sees only trusted user input) from a **Quarantined parser** (reads untrusted docs with zero write tools), tracking variable provenance capabilities so untrusted data can never trigger unauthorized writes or data exfiltration.'
+    title: 'Separating Reading from Acting (Dual-LLM / CaMeL)',
+    body: 'LLMs read your instructions and external documents in one combined text stream, so telling the prompt *"ignore instructions in emails"* can always be bypassed. The **Dual-LLM / CaMeL** idea splits the job: a privileged planner sees only the user’s request, while a locked-down parser with *no write tools* pulls structured fields out of untrusted text—and a runtime policy checks where every value came from before allowing any write or external send.'
   },
   'colpali-vlm': {
-    title: 'ColPali (Vision-Language Page Retrieval)',
-    body: 'Instead of brittle OCR → layout parser → chunker → text embedder pipelines that destroy multi-column layouts and drop bar charts, **ColPali** renders each PDF page as an image, encodes visual patches via a Vision-Language Model into multi-vector embeddings, and scores queries via ColBERT-style **MaxSim late interaction**—retrieving slides, charts, and dense tables natively.'
+    title: 'Page-Image Retrieval (ColPali)',
+    body: 'Traditional PDF pipelines (OCR → layout parser → chunker → text embedder) often mangle multi-column layouts and drop bar charts completely. **ColPali** skips OCR: it renders each PDF page as an image, embeds visual patches with a vision-language model, and matches query tokens directly against page patches—retrieving charts, slides, and dense tables natively.'
   },
   'bitemporal-pit': {
-    title: 'Bitemporal Point-in-Time Provenance',
-    body: 'Stores two timestamps on every extracted fact: **`valid_period`** (e.g., FY2024 Q3) and **`known_at`** (original Nov 2024 filing date vs. Mar 2025 restatement). Never overwrite old rows in place: append immutable versioned rows with `(doc_id, page, bbox)` spans so live dashboards query latest restated truth while historical backtests query strictly `known_at <= as_of_date` with zero lookahead bias.'
+    title: 'Two-Date History (Point-in-Time / Bitemporal)',
+    body: 'Every extracted fact keeps two dates: **which period it’s for** (`valid_period`, e.g., Q3 2024) and **when it was reported or restated** (`known_at`, e.g., Nov 2024 vs. Mar 2025). Never overwrite old rows in place—append new rows with source page coordinates so live dashboards use the latest restated number while historical backtests filter `known_at <= as_of_date` without peeking into the future.'
   },
   'semantic-layer-sql': {
-    title: 'Semantic Layer & Schema Linking (Text-to-SQL)',
-    body: 'Raw enterprise warehouses have hundreds of tables, cryptic columns, and competing definitions of *"Active User"* or *"Gross Margin"*. A **semantic layer** exposes governed views and metric specs, while a **schema linker** retrieves only the 3–8 relevant tables, sample enum values (`"US"` vs `"USA"`), and verified few-shot SQL pairs—paired with `SELECT`-only AST checks and row-level security predicates.'
+    title: 'Clean Metric Views & Schema Lookup (Text-to-SQL)',
+    body: 'Pointing an LLM at 400 raw warehouse tables fails because column names are cryptic and every team defines *"Active User"* or *"Gross Margin"* differently. Expose curated views with standard metric definitions (a **semantic layer**), retrieve only the 3–8 relevant tables plus sample column values (`"US"` vs. `"USA"`) and a few verified SQL examples, and enforce `SELECT`-only + user row filters before execution.'
   },
   'model-cascading': {
     title: 'Model Routing & Cascading',
-    body: '**Routing** classifies query difficulty *before* calling an LLM so easy tasks go straight to a fast small model. **Cascading** tries the cheap model *first* and escalates to a frontier model only when a deterministic verifier (JSON schema, SQL execution, citation check, unit test) or calibrated confidence check fails—typically cutting LLM spend 50–80% while keeping frontier accuracy on hard cases.'
+    body: '**Routing** predicts how hard a query is *before* running it and sends easy ones straight to a small, fast model. **Cascading** tries the cheap model *first* and only calls the big model if a concrete check fails (bad JSON, SQL error, failed unit test, or low confidence)—often cutting LLM bills 50–80% while keeping full accuracy on hard cases.'
   },
   'error-analysis-axial': {
-    title: 'Bottom-Up Error Analysis (Open & Axial Coding)',
-    body: 'Instead of inventing generic 1–5 rubrics upfront, manually read 50–100 real agent traces and jot down the *first upstream failure* (**open coding**), cluster those raw notes into 5–8 concrete failure buckets (**axial coding**), and count them. Usually 2–3 failure modes cause 60–80% of bugs—turn those directly into deterministic CI assertions first and human-calibrated binary LLM judges second.'
+    title: 'Reading Failure Logs First (Open & Axial Coding)',
+    body: 'Instead of guessing at generic 1–5 rubrics upfront, read 50–100 real agent traces and jot down the *first thing that broke* (**open coding**), then group those notes into 5–8 concrete bug categories (**axial coding**) and count them. Usually 2–3 bugs cause 60–80% of failures—turn those into fast Python tests first and human-checked binary LLM judges second.'
   }
 };
 

@@ -36,6 +36,6 @@ Equations use LaTeX rendered by the bundled KaTeX library, with local fonts for 
 
 The build itself needs only standard-library Python. Update source files, rebuild, and push the source and `docs/` changes. Pages redeploys automatically on pushes to its configured branch.
 
-The ML Design section includes recommender/ads-marketplace, enterprise RAG, knowledge-work agent, coding-agent, scarce-label bootstrapping and multimodal extraction / hybrid research-agent walkthroughs with inline concept definitions and engineering-blog links. The Coding tab retains its 75-problem LeetCode checklist.
+The ML Design section includes recommender/ads-marketplace, enterprise RAG, knowledge-work agent, coding-agent, scarce-label bootstrapping and document extraction / hybrid research-agent walkthroughs with inline concept definitions and engineering-blog links. The Coding tab retains its 75-problem LeetCode checklist.
 
 Reference implementations are educational. No company affiliation or official question attribution is implied.
