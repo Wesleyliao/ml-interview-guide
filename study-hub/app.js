@@ -124,7 +124,7 @@ const CONCEPT_TIPS = {
   },
   'prefix-vs-semantic-cache': {
     title: 'Prefix KV Cache vs. Semantic Response Cache',
-    body: '**Prefix KV caching** reuses the exact attention Key/Value tensors of static system instructions and tool schemas on the GPU—100% lossless and safe across queries. **Semantic caching** returns a stored answer whenever a new question’s embedding has >0.96 cosine similarity to an old question—dangerous in enterprise apps where *"Q2 margin?"* and *"Q3 margin?"* (or two users with different permissions.) look nearly identical to an embedding.'
+    body: '**Prefix KV caching** reuses the exact attention Key/Value tensors of static system instructions and tool schemas on the GPU—100% lossless and safe across queries. **Semantic caching** returns a stored answer whenever a new question’s embedding has >0.96 cosine similarity to an old question, which is risky in enterprise apps where *"Q2 margin?"* and *"Q3 margin?"* (or two users with different permissions) look nearly identical to an embedding.'
   },
   'idempotency-keys': {
     title: 'Idempotency Keys on Write Tools',
@@ -152,7 +152,7 @@ const CONCEPT_TIPS = {
   },
   'pass-hat-k': {
     title: 'pass^k vs. pass@k (Agent Reliability)',
-    body: 'If an agent solves a task on 50% of runs (`p = 0.5`), **`pass@5`** asks *"Did at least 1 of 5 tries succeed?"* (`1 − 0.5⁵ = 97%`—great for offline code contests where a test suite picks the winner.). **`pass^5`** asks *"Did ALL 5 tries succeed?"* (`0.5⁵ = 3%`—what enterprise users actually experience when every flaky failure breaks trust).'
+    body: 'If an agent solves a task on 50% of runs (`p = 0.5`), **`pass@5`** asks *"Did at least 1 of 5 tries succeed?"* (`1 − 0.5⁵ = 97%`—useful for offline code benchmarks where a test suite picks the winner). **`pass^5`** asks *"Did all 5 tries succeed?"* (`0.5⁵ = 3%`—closer to what enterprise users experience when flaky failures erode trust).'
   },
   'ast-chunking': {
     title: 'AST-Aware Code Chunking',
@@ -204,7 +204,7 @@ const CONCEPT_TIPS = {
   },
   'bitemporal-pit': {
     title: 'Two-Date History (Point-in-Time / Bitemporal)',
-    body: 'Every extracted fact keeps two dates: **which period it’s for** (`valid_period`, e.g., Q3 2024) and **when it was reported or restated** (`known_at`, e.g., Nov 2024 vs. Mar 2025). Appending new rows rather than overwriting old ones in place with source page coordinates so live dashboards use the latest restated number while historical backtests filter `known_at <= as_of_date` without peeking into the future.'
+    body: 'Every extracted fact keeps two dates: **which period it is for** (`valid_period`, e.g., Q3 2024) and **when it was reported or restated** (`known_at`, e.g., Nov 2024 vs. Mar 2025). Appending new rows with source page coordinates rather than overwriting old ones in place lets live dashboards use the latest restated number while historical backtests filter `known_at <= as_of_date` without peeking into the future.'
   },
   'semantic-layer-sql': {
     title: 'Clean Metric Views & Schema Lookup (Text-to-SQL)',
