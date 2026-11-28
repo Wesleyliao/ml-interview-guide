@@ -185,6 +185,7 @@ CLASSIC_SPECS = [
     ("Masked Sequence Pooling", "ml_coding/classics/pooling.py"),
     ("Exact Top-K Cosine Retrieval", "ml_coding/classics/cosine_retrieval.py"),
     ("ROC-AUC & NDCG@K From Scratch", "ml_coding/classics/ranking_metrics.py"),
+    ("Temperature, Top-K & Top-P Token Sampling", "ml_coding/classics/sampling.py"),
     ("Scaled Attention & Pre-Norm Block (NumPy)", "ml_coding/classics/self_attention_numpy.py"),
     ("Practical End-to-End LightGBM Classification Baseline", "ml_coding/classics/tabular_gbdt_baseline.py"),
 ]

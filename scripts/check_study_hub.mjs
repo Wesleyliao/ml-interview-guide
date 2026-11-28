@@ -105,16 +105,19 @@ if (!appNode.innerHTML.includes('ML Design approach') || scrollTarget!=='top') t
 console.log(`Passed: ${course.theory.length} visible theory topics, contents links, direct routes, comparisons and safe math formatting.`);
 
 if (course.classics.some(f=>/import torch/.test(f.code))) throw Error('Core coding must be framework-independent');
-for (const name of ['pooling','logistic_regression','cosine_retrieval','ranking_metrics','tabular_gbdt_baseline']) {
+for (const name of ['pooling','logistic_regression','cosine_retrieval','ranking_metrics','sampling','tabular_gbdt_baseline']) {
  if (!course.classics.some(f=>f.path.endsWith('/'+name+'.py'))) throw Error('Missing core exercise: '+name);
 }
 if (!course.mlFiles.some(f=>f.path.endsWith('/chunking.py'))) throw Error('Missing chunking.py in mlFiles');
-for (const id of ['coding-agent','scarce-labels']) {
+for (const id of ['coding-agent','scarce-labels','research-extraction']) {
  if (!design.includes(`id="${id}"`)) throw Error('Missing design section: '+id);
 }
 if (!design.includes('Recommended engineering reading')) throw Error('Missing design expansion');
+if (!theory.includes('ColPali') || !theory.includes('CaMeL') || !theory.includes('axial coding') || !theory.includes('Beta-Binomial')) {
+  throw Error('Missing expanded Applied AI / Bayesian theory topics');
+}
 if (course.theory.some(t=>!t.detail || !t.example || !t.follow)) throw Error('Every theory card must include detail, example and follow-up');
 if (/feynman|staff-level|staff judgment|staff mitigation|interviewer|3-minute pacing|sketch end-to-end in 3 min|practice with and without ai|aloud/i.test(design + theory + coding)) {
   throw Error('Coaching / role-level fluff detected in rendered study hub');
 }
-console.log('Passed: NumPy/practical core, 5 reference designs and 100% theory depth.');
+console.log('Passed: NumPy/practical core, 6 reference designs and 100% theory depth.');

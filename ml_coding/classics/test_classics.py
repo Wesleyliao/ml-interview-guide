@@ -179,3 +179,20 @@ def test_tabular_gbdt_baseline():
     df = pd.DataFrame({'signal': noisy_num, 'segment': cat, 'target': y})
     clf = run_baseline(df, target_col='target')
     assert clf is not None
+
+
+def test_sampling_greedy_topk_and_topp():
+    sample = load('sampling').sample_next_token
+    logits = np.array([1000.0, 999.0, 990.0, 900.0])
+    assert sample(logits, temperature=0.0) == 0
+
+    rng = np.random.default_rng(7)
+    top_k_draws = {sample(logits, temperature=1.0, top_k=2, rng=rng) for _ in range(200)}
+    assert top_k_draws == {0, 1}
+
+    # With softmax([0, -1, -10, -100]), token 0 has prob ~0.731, token 1 ~0.269
+    top_p_tiny = {sample(logits, temperature=1.0, top_p=0.5, rng=rng) for _ in range(50)}
+    assert top_p_tiny == {0}
+
+    top_p_pair = {sample(logits, temperature=1.0, top_p=0.9, rng=rng) for _ in range(200)}
+    assert top_p_pair == {0, 1}

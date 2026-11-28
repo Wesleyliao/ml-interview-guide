@@ -181,6 +181,42 @@ const CONCEPT_TIPS = {
   'selective-labels': {
     title: 'Selective-Label (Censorship) Bias',
     body: 'Once a fraud or trust-and-safety model automatically **blocks** transactions with `score > 0.85`, those transactions never complete—so you never observe whether they were real fraud or false declines! Retraining only on approved traffic blinds v2 to blocked patterns. Production systems let a tiny, dollar-capped **0.5–1% randomized control group** through (weighted by inverse propensity) to measure true precision and keep training unbiased.'
+  },
+  'react-vs-plan': {
+    title: 'ReAct vs. Plan-and-Execute vs. Orchestrator-Worker',
+    body: '**ReAct** alternates one LLM turn and one tool call—simple for 2–5 step lookups, prone to drifting over 15+ steps. **Plan-and-Execute** emits an explicit multi-step plan upfront, runs predictable steps cheaply, and replans only on errors. **Orchestrator-Worker** fans out independent read-only searches to isolated subagents so noisy tool traces stay out of the main context window.'
+  },
+  'progressive-disclosure': {
+    title: 'Progressive Disclosure (Agent Skills)',
+    body: 'Instead of stuffing 60 tool schemas or 15 pages of domain instructions into every prompt, expose only compact **names + 1-line descriptions** upfront (~1k tokens). When a task matches, the agent dynamically reads that skill’s `SKILL.md` instructions and executes bundled scripts on disk—keeping attention focused and prompt tokens low.'
+  },
+  'kv-cache-stability': {
+    title: 'Prefix KV-Cache Stability',
+    body: 'Causal attention caches Key/Value tensors from token 0 forward. Changing *one token* near the start of the prompt—like inserting a live timestamp in the system prompt or dynamically reordering tool JSON mid-run—invalidates the entire GPU KV cache for all 50k subsequent tokens! Keep prefixes static and append-only across multi-turn agent loops.'
+  },
+  'camel-security': {
+    title: 'Data/Control-Plane Separation (CaMeL / Dual-LLM)',
+    body: 'Because LLMs mix instructions and data in one token stream, prompt rules like *"ignore instructions in emails"* can always be bypassed by clever indirect injections. **Dual-LLM / CaMeL** separates a **Privileged planner** (sees only trusted user input) from a **Quarantined parser** (reads untrusted docs with zero write tools), tracking variable provenance capabilities so untrusted data can never trigger unauthorized writes or data exfiltration.'
+  },
+  'colpali-vlm': {
+    title: 'ColPali (Vision-Language Page Retrieval)',
+    body: 'Instead of brittle OCR → layout parser → chunker → text embedder pipelines that destroy multi-column layouts and drop bar charts, **ColPali** renders each PDF page as an image, encodes visual patches via a Vision-Language Model into multi-vector embeddings, and scores queries via ColBERT-style **MaxSim late interaction**—retrieving slides, charts, and dense tables natively.'
+  },
+  'bitemporal-pit': {
+    title: 'Bitemporal Point-in-Time Provenance',
+    body: 'Stores two timestamps on every extracted fact: **`valid_period`** (e.g., FY2024 Q3) and **`known_at`** (original Nov 2024 filing date vs. Mar 2025 restatement). Never overwrite old rows in place: append immutable versioned rows with `(doc_id, page, bbox)` spans so live dashboards query latest restated truth while historical backtests query strictly `known_at <= as_of_date` with zero lookahead bias.'
+  },
+  'semantic-layer-sql': {
+    title: 'Semantic Layer & Schema Linking (Text-to-SQL)',
+    body: 'Raw enterprise warehouses have hundreds of tables, cryptic columns, and competing definitions of *"Active User"* or *"Gross Margin"*. A **semantic layer** exposes governed views and metric specs, while a **schema linker** retrieves only the 3–8 relevant tables, sample enum values (`"US"` vs `"USA"`), and verified few-shot SQL pairs—paired with `SELECT`-only AST checks and row-level security predicates.'
+  },
+  'model-cascading': {
+    title: 'Model Routing & Cascading',
+    body: '**Routing** classifies query difficulty *before* calling an LLM so easy tasks go straight to a fast small model. **Cascading** tries the cheap model *first* and escalates to a frontier model only when a deterministic verifier (JSON schema, SQL execution, citation check, unit test) or calibrated confidence check fails—typically cutting LLM spend 50–80% while keeping frontier accuracy on hard cases.'
+  },
+  'error-analysis-axial': {
+    title: 'Bottom-Up Error Analysis (Open & Axial Coding)',
+    body: 'Instead of inventing generic 1–5 rubrics upfront, manually read 50–100 real agent traces and jot down the *first upstream failure* (**open coding**), cluster those raw notes into 5–8 concrete failure buckets (**axial coding**), and count them. Usually 2–3 failure modes cause 60–80% of bugs—turn those directly into deterministic CI assertions first and human-calibrated binary LLM judges second.'
   }
 };
 
@@ -342,6 +378,7 @@ function renderMLCoding(){
  'pooling': 'Masked mean and max pooling over variable-length token sequences `(B, T, D)`. Fills padded positions with `-inf` before max so negative values beat padding, and guards all-padding rows.',
  'cosine_retrieval': 'Safe L2 normalization for query and catalog vectors (zero vectors score 0), inner-product scoring and deterministic top-k indices/scores. Extension: `argpartition` for `O(N + k log k)`.',
  'ranking_metrics': '`roc_auc` via a descending ROC-curve trapezoid walk (handles score ties directly without rank algebra) and `ndcg_at_k` with an `IDCG == 0` guard.',
+ 'sampling': 'Max-shifted softmax with temperature scaling (`0.0` → greedy `argmax`), top-k truncation, top-p (nucleus) cumulative mass filtering and inverse-CDF sampling.',
  'self_attention_numpy': 'Scaled dot-product attention, multi-head Q/K/V projections with explicit `einsum` labels, masked key normalization and pre-norm `TransformerBlockNumpy`.',
  'tabular_gbdt_baseline': 'End-to-end binary classification baseline: train/test split first, cast string columns to `category` (native NaN + categorical handling, no imputer or one-hot encoding), fit `LGBMClassifier`, and evaluate train/test accuracy, precision/recall/F1 and ROC-AUC.'
  };
