@@ -44,19 +44,19 @@ const CONCEPT_TIPS = {
   },
   'id-vs-content': {
     title: 'ID Embeddings vs. Content Embeddings',
-    body: 'An **ID embedding** is a giant lookup table where `item_8492` gets its own trainable row of numbers learned purely from who clicked it—great for memorizing viral quirks, completely blind (`all zeros`) on a brand-new item with 0 clicks! **Content embeddings** pass the item’s text, image or metadata through an encoder so new items work on minute one, though they miss fine item-specific popularity signals. Production towers usually combine both.'
+    body: 'An **ID embedding** is a giant lookup table where `item_8492` gets its own trainable row of numbers learned purely from who clicked it—great for memorizing viral quirks, completely blind (`all zeros`) on a brand-new item with 0 clicks. **Content embeddings** pass the item’s text, image or metadata through an encoder so new items work on minute one, though they miss fine item-specific popularity signals. Production towers usually combine both.'
   },
   'id-dropout': {
     title: 'ID Dropout & Frequency Thresholds',
-    body: 'When you combine `ID_vec + Content_vec`, popular items dominate training logs—so the network lazily memorizes `ID_vec` and leaves the content weights under-trained! **ID dropout** randomly masks `item_id → <UNK>` on 15–30% of training rows (even for viral hits), forcing the model to predict accurately from text/image/metadata alone so cold-start items actually work at serving time.'
+    body: 'When you combine `ID_vec + Content_vec`, popular items dominate training logs—so the network lazily memorizes `ID_vec` and leaves the content weights under-trained. **ID dropout** randomly masks `item_id → <UNK>` on 15–30% of training rows (even for viral hits), forcing the model to predict accurately from text/image/metadata alone so cold-start items actually work at serving time.'
   },
   'hash-collisions': {
     title: 'Hash-Trick Collisions & Collisionless Tables',
-    body: 'With 500M changing user/item IDs, classic systems map `row = hash(id) % 10_000_000` to cap RAM. That forces ~50 unrelated items to share the exact same embedding row—so a viral video corrupts a niche tutorial’s vector! Collisionless tables (like ByteDance’s *Monolith* cuckoo hashmaps) give active IDs unique slots, ignore 1-time noise IDs (`count < threshold`), and evict stale IDs unseen for 30 days.'
+    body: 'With 500M changing user/item IDs, classic systems map `row = hash(id) % 10_000_000` to cap RAM. That forces ~50 unrelated items to share the exact same embedding row—so a viral video corrupts a niche tutorial’s vector. Collisionless tables (like ByteDance’s *Monolith* cuckoo hashmaps) give active IDs unique slots, ignore 1-time noise IDs (`count < threshold`), and evict stale IDs unseen for 30 days.'
   },
   'inbatch-logq': {
     title: 'In-Batch Negatives & Log-Q Correction',
-    body: 'In a minibatch of `B = 1,024` `(user_i, clicked_item_i)` pairs, computing `U @ V.T` gives each user 1,023 "free" negative items from other rows! Catch: a mega-hit item lands in almost every batch and gets pushed down 100× more often than a niche item. Subtracting `log Q(item)` (its log sampling probability) from each logit cancels that popularity penalty mathematically.'
+    body: 'In a minibatch of `B = 1,024` `(user_i, clicked_item_i)` pairs, computing `U @ V.T` gives each user 1,023 "free" negative items from other rows. Catch: a mega-hit item lands in almost every batch and gets pushed down 100× more often than a niche item. Subtracting `log Q(item)` (its log sampling probability) from each logit cancels that popularity penalty mathematically.'
   },
   'embedding-collapse': {
     title: 'Embedding / Dimensional Collapse',
@@ -64,7 +64,7 @@ const CONCEPT_TIPS = {
   },
   'pit-joins': {
     title: 'Point-in-Time (Time-Travel) Feature Joins',
-    body: 'If a user saw an item on Tuesday at 10:00 AM, every feature attached to that training row (`clicks_last_7d`, `account_age`, `item_ctr`) must reflect values known at **Tuesday 10:00 AM**—never Friday’s latest database table! Joining against an unversioned `latest_features` table leaks future clicks into the input and inflates offline AUC dramatically.'
+    body: 'If a user saw an item on Tuesday at 10:00 AM, every feature attached to that training row (`clicks_last_7d`, `account_age`, `item_ctr`) must reflect values known at **Tuesday 10:00 AM**—never Friday’s latest database table. Joining against an unversioned `latest_features` table leaks future clicks into the input and inflates offline AUC dramatically.'
   },
   'chronon-skew': {
     title: 'Write-Once Feature Stores (Chronon / Tecton)',
@@ -72,7 +72,7 @@ const CONCEPT_TIPS = {
   },
   'tiled-windows': {
     title: 'Tiled Windows vs. Raw Sliding Windows',
-    body: 'Tracking a 30-day exact sliding window in streaming RAM (`Flink + RocksDB`) for 200M users is painfully expensive. Instead, compute a cheap nightly Spark batch count for **days 1–29**, and only maintain **today’s live counter** (or 5-minute non-overlapping tiles) in Flink/Redis—summing `batch_29d + live_today` at read time for 99% of the freshness at ~10% of the streaming cost!'
+    body: 'Tracking a 30-day exact sliding window in streaming RAM (`Flink + RocksDB`) for 200M users is painfully expensive. Instead, compute a cheap nightly Spark batch count for **days 1–29**, and only maintain **today’s live counter** (or 5-minute non-overlapping tiles) in Flink/Redis—summing `batch_29d + live_today` at read time for 99% of the freshness at ~10% of the streaming cost.'
   },
   'dcnv2': {
     title: 'DCNv2 (Deep & Cross Network v2)',
@@ -84,15 +84,15 @@ const CONCEPT_TIPS = {
   },
   'auction-calibration': {
     title: 'Ad Auctions & Why Calibration Is Monetary',
-    body: 'Ranking organic posts only cares about *relative order* (`0.8 > 0.4` gives the exact same order as `0.08 > 0.04`). Ad auctions multiply predicted click rate by real money (`eCPM = Bid × pCTR`) and charge the winner based on the runner-up’s score! If `pCTR` is 2× too high on video ads, video ads unfairly beat organic content and advertisers get overcharged—even though `ROC-AUC` looks perfect.'
+    body: 'Ranking organic posts only cares about *relative order* (`0.8 > 0.4` gives the exact same order as `0.08 > 0.04`). Ad auctions multiply predicted click rate by real money (`eCPM = Bid × pCTR`) and charge the winner based on the runner-up’s score. If `pCTR` is 2× too high on video ads, video ads unfairly beat organic content and advertisers get overcharged—even though `ROC-AUC` looks perfect.'
   },
   'semantic-ids': {
     title: 'Semantic IDs & Generative Recommenders',
-    body: 'Instead of giving an item one arbitrary integer `id = 9841203`, a residual vector quantizer (**RQ-VAE**) compresses its content embedding into a short tuple of shared codebooks, like `[14, 82, 7]` (coarse category → style → fine detail). Items with similar meaning now share prefix tokens, letting a sequence Transformer generate or score recommendations like words in a vocabulary!'
+    body: 'Instead of giving an item one arbitrary integer `id = 9841203`, a residual vector quantizer (**RQ-VAE**) compresses its content embedding into a short tuple of shared codebooks, like `[14, 82, 7]` (coarse category → style → fine detail). Items with similar meaning now share prefix tokens, letting a sequence Transformer generate or score recommendations like words in a vocabulary.'
   },
   'ips-shallow-tower': {
     title: 'IPS & Shallow Position Towers (Position Bias)',
-    body: 'Users click slot #1 roughly 3–5× more than slot #8 purely because it’s on top. **IPS (Inverse Propensity Weighting)** up-weights rare clicks on slot #8 by `1 / P(examined at #8)` (clipping huge weights to control variance). Even simpler in deep rankers: feed `position` into an isolated **shallow side tower** added to the main logit during training, then drop/fix `position = 1` at serving!'
+    body: 'Users click slot #1 roughly 3–5× more than slot #8 purely because it’s on top. **IPS (Inverse Propensity Weighting)** up-weights rare clicks on slot #8 by `1 / P(examined at #8)` (clipping huge weights to control variance). Even simpler in deep rankers: feed `position` into an isolated **shallow side tower** added to the main logit during training, then drop/fix `position = 1` at serving.'
   },
   'mmr-diversity': {
     title: 'MMR (Maximal Marginal Relevance)',
@@ -100,7 +100,7 @@ const CONCEPT_TIPS = {
   },
   'bloom-filter': {
     title: 'Bloom Filter (Seen-Item Suppression)',
-    body: 'A compact bit-array using `k` hash functions to answer *"Has this user already seen post X this week?"* in kilobytes instead of megabytes per user. A `0` guarantees they have **never** seen it (zero false negatives); all `1`s means **probably seen** (~1% tunable false-positive rate, which occasionally hides an unseen post—fine for feed deduping, never okay for security ACLs!).'
+    body: 'A compact bit-array using `k` hash functions to answer *"Has this user already seen post X this week?"* in kilobytes instead of megabytes per user. A `0` guarantees they have **never** seen it (zero false negatives); all `1`s means **probably seen** (~1% tunable false-positive rate, which occasionally hides an unseen post—fine for feed deduping, though unsuitable for security ACLs).'
   },
   'tombstones-acl': {
     title: 'Tombstones & ACL Revocation Lag',
@@ -108,7 +108,7 @@ const CONCEPT_TIPS = {
   },
   'late-chunking': {
     title: 'Late Chunking vs. Pre-Chunking',
-    body: 'Standard RAG chops a document into isolated 300-token pieces *before* embedding, so `"It grew 3%"` forgets what `"It"` refers to. **Late chunking** runs the whole 8,000-token document through a long-context bi-encoder *first* (so every token’s hidden state absorbs earlier headings and nouns), and only mean-pools each chunk’s token slice at the final layer!'
+    body: 'Standard RAG chops a document into isolated 300-token pieces *before* embedding, so `"It grew 3%"` forgets what `"It"` refers to. **Late chunking** runs the whole 8,000-token document through a long-context bi-encoder *first* (so every token’s hidden state absorbs earlier headings and nouns), and only mean-pools each chunk’s token slice at the final layer.'
   },
   'bm25-vs-dense': {
     title: 'BM25 Lexical Search vs. Dense Vector Search',
@@ -116,7 +116,7 @@ const CONCEPT_TIPS = {
   },
   'rrf-fusion': {
     title: 'Reciprocal Rank Fusion (RRF)',
-    body: 'BM25 outputs unbounded scores like `17.4` while cosine similarity outputs `0.83`, so adding raw scores breaks easily. RRF ignores raw scores completely and sums rank positions: `score(d) = 1 / (60 + rank_bm25(d)) + 1 / (60 + rank_dense(d))`. Anything near the top of *both* lists bubbles cleanly to #1 with zero tuning!'
+    body: 'BM25 outputs unbounded scores like `17.4` while cosine similarity outputs `0.83`, so adding raw scores breaks easily. RRF ignores raw scores completely and sums rank positions: `score(d) = 1 / (60 + rank_bm25(d)) + 1 / (60 + rank_dense(d))`. Anything near the top of *both* lists bubbles cleanly to #1 with zero tuning.'
   },
   'cross-encoder': {
     title: 'Cross-Encoder Reranker',
@@ -124,11 +124,11 @@ const CONCEPT_TIPS = {
   },
   'prefix-vs-semantic-cache': {
     title: 'Prefix KV Cache vs. Semantic Response Cache',
-    body: '**Prefix KV caching** reuses the exact attention Key/Value tensors of static system instructions and tool schemas on the GPU—100% lossless and safe across queries. **Semantic caching** returns a stored answer whenever a new question’s embedding has >0.96 cosine similarity to an old question—dangerous in enterprise apps where *"Q2 margin?"* and *"Q3 margin?"* (or two users with different permissions!) look nearly identical to an embedding.'
+    body: '**Prefix KV caching** reuses the exact attention Key/Value tensors of static system instructions and tool schemas on the GPU—100% lossless and safe across queries. **Semantic caching** returns a stored answer whenever a new question’s embedding has >0.96 cosine similarity to an old question—dangerous in enterprise apps where *"Q2 margin?"* and *"Q3 margin?"* (or two users with different permissions.) look nearly identical to an embedding.'
   },
   'idempotency-keys': {
     title: 'Idempotency Keys on Write Tools',
-    body: 'Suppose an agent calls `send_wire_transfer()` and the network times out after 10 seconds—did the bank execute it before the timeout or not? Passing a deterministic `idempotency_key = "task_88_step_3"` lets the server recognize a retry and return the original receipt instead of sending the money twice!'
+    body: 'Suppose an agent calls `send_wire_transfer()` and the network times out after 10 seconds—did the bank execute it before the timeout or not? Passing a deterministic `idempotency_key = "task_88_step_3"` lets the server recognize a retry and return the original receipt instead of sending the money twice.'
   },
   'codeact-tools': {
     title: 'CodeAct / Programmatic Tool Calling',
@@ -140,7 +140,7 @@ const CONCEPT_TIPS = {
   },
   'brain-hands-split': {
     title: 'Brain / Hands / Session Decoupling',
-    body: 'Instead of running the agent loop, credentials, and bash shell inside one container, separate **Brain** (stateless orchestrator calling the LLM), **Session** (append-only durable state log), and **Hands** (replaceable unprivileged sandbox VM). If the VM crashes, Brain spins up a fresh VM; if prompt injection runs `env` inside the VM, zero API keys exist there because authenticated RPCs go through an external proxy!'
+    body: 'Instead of running the agent loop, credentials, and bash shell inside one container, separate **Brain** (stateless orchestrator calling the LLM), **Session** (append-only durable state log), and **Hands** (replaceable unprivileged sandbox VM). If the VM crashes, Brain spins up a fresh VM; if prompt injection runs `env` inside the VM, zero API keys exist there because authenticated RPCs go through an external proxy.'
   },
   'compaction-handles': {
     title: 'Scoped Handles & Context Compaction',
@@ -148,11 +148,11 @@ const CONCEPT_TIPS = {
   },
   'constrained-decoding': {
     title: 'Constrained Decoding (CFG / FSM Masks)',
-    body: 'During token-by-token generation, a finite-state machine tracks where the model currently sits inside your JSON schema (e.g., expecting `"status":` followed by `"open"` or `"closed"`) and sets every illegal token logit to `-∞` before sampling. Guarantees 100% parseable syntax on try #1—never guarantees the chosen value is factually right!'
+    body: 'During token-by-token generation, a finite-state machine tracks where the model currently sits inside your JSON schema (e.g., expecting `"status":` followed by `"open"` or `"closed"`) and sets every illegal token logit to `-∞` before sampling. Guarantees 100% parseable syntax on try #1—never guarantees the chosen value is factually right.'
   },
   'pass-hat-k': {
     title: 'pass^k vs. pass@k (Agent Reliability)',
-    body: 'If an agent solves a task on 50% of runs (`p = 0.5`), **`pass@5`** asks *"Did at least 1 of 5 tries succeed?"* (`1 − 0.5⁵ = 97%`—great for offline code contests where a test suite picks the winner!). **`pass^5`** asks *"Did ALL 5 tries succeed?"* (`0.5⁵ = 3%`—what enterprise users actually experience when every flaky failure breaks trust).'
+    body: 'If an agent solves a task on 50% of runs (`p = 0.5`), **`pass@5`** asks *"Did at least 1 of 5 tries succeed?"* (`1 − 0.5⁵ = 97%`—great for offline code contests where a test suite picks the winner.). **`pass^5`** asks *"Did ALL 5 tries succeed?"* (`0.5⁵ = 3%`—what enterprise users actually experience when every flaky failure breaks trust).'
   },
   'ast-chunking': {
     title: 'AST-Aware Code Chunking',
@@ -176,11 +176,11 @@ const CONCEPT_TIPS = {
   },
   'active-coreset': {
     title: 'Uncertainty + Core-Set Diversity Active Learning',
-    body: 'Asking humans to label *only* the points closest to `p = 0.5` often hands them 200 near-duplicate noisy gibberish rows! **Core-set / cluster diversity** first filters to uncertain candidates, clusters their embeddings, and picks 1 representative per cluster—paired with a 5–10% uniform random sample so novel failure modes where the model is `99%` confidently wrong still get caught.'
+    body: 'Asking humans to label *only* the points closest to `p = 0.5` often hands them 200 near-duplicate noisy gibberish rows. **Core-set / cluster diversity** first filters to uncertain candidates, clusters their embeddings, and picks 1 representative per cluster—paired with a 5–10% uniform random sample so novel failure modes where the model is `99%` confidently wrong still get caught.'
   },
   'selective-labels': {
     title: 'Selective-Label (Censorship) Bias',
-    body: 'Once a fraud or trust-and-safety model automatically **blocks** transactions with `score > 0.85`, those transactions never complete—so you never observe whether they were real fraud or false declines! Retraining only on approved traffic blinds v2 to blocked patterns. Production systems let a tiny, dollar-capped **0.5–1% randomized control group** through (weighted by inverse propensity) to measure true precision and keep training unbiased.'
+    body: 'Once a fraud or trust-and-safety model automatically **blocks** transactions with `score > 0.85`, those transactions never complete—so you never observe whether they were real fraud or false declines. Retraining only on approved traffic blinds v2 to blocked patterns. Production systems let a tiny, dollar-capped **0.5–1% randomized control group** through (weighted by inverse propensity) to measure true precision and keep training unbiased.'
   },
   'react-vs-plan': {
     title: 'Agent Loop Shapes (ReAct vs. Plan vs. Subagents)',
@@ -204,7 +204,7 @@ const CONCEPT_TIPS = {
   },
   'bitemporal-pit': {
     title: 'Two-Date History (Point-in-Time / Bitemporal)',
-    body: 'Every extracted fact keeps two dates: **which period it’s for** (`valid_period`, e.g., Q3 2024) and **when it was reported or restated** (`known_at`, e.g., Nov 2024 vs. Mar 2025). Never overwrite old rows in place—append new rows with source page coordinates so live dashboards use the latest restated number while historical backtests filter `known_at <= as_of_date` without peeking into the future.'
+    body: 'Every extracted fact keeps two dates: **which period it’s for** (`valid_period`, e.g., Q3 2024) and **when it was reported or restated** (`known_at`, e.g., Nov 2024 vs. Mar 2025). Appending new rows rather than overwriting old ones in place with source page coordinates so live dashboards use the latest restated number while historical backtests filter `known_at <= as_of_date` without peeking into the future.'
   },
   'semantic-layer-sql': {
     title: 'Clean Metric Views & Schema Lookup (Text-to-SQL)',
