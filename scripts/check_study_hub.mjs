@@ -8,6 +8,7 @@ const course = JSON.parse(match[1]);
 const count = course.lcGroups.reduce((acc, g) => acc + g.problems.length, 0);
 if (count !== 75) throw new Error(`Expected 75 LC problems, got ${count}`);
 if (!html.includes("lc75_done")) throw new Error("Missing lc75_done cookie key");
+if (!html.includes('id="theme-toggle"') || !html.includes('data-theme="dark"')) throw new Error("Missing dark mode toggle or styles");
 new Function(await Deno.readTextFile("study-hub/app.js"));
 console.log(`Passed: minimalist hub verified (${count} LeetCode items, shared design outline and reference designs).`);
 const source = await Deno.readTextFile('study-hub/app.js');

@@ -34,7 +34,32 @@ FRAMEWORKS = {'ml': {'theme': '',
                   {'title': 'Serving, Monitoring & Failure Loops',
                    'items': ['<strong>Fast path &amp; fallbacks:</strong> precompute static item/doc representations offline, cache safely within permission boundaries, and define graceful fallbacks when a model times out.',
                              '<strong>Post-launch operations:</strong> shadow → canary → A/B ramp, monitor score/feature drift before delayed labels arrive, and debug train–serve skew before blindly retraining.'],
-                   'tags': ['Serving', 'Policy Layer', 'Drift']}]}}
+                   'tags': ['Serving', 'Policy Layer', 'Drift']}]},
+              'agent': {'theme': '',
+        'steps': [{'title': 'Decide What Needs an Agent & Split Actions by Risk',
+                   'items': ['<strong>Plain code vs. agent loop:</strong> use fixed code steps when the workflow is predictable (status checks, simple lookups); use a bounded agent loop only when step 2 genuinely depends on what step 1 finds.',
+                             '<strong>Three action risk levels:</strong> let <em>read-only lookups</em> and <em>reversible drafts</em> run automatically, but require human sign-off (with a clear preview) plus a unique retry key before any <em>irreversible write</em> (sending external emails, booking calendars, updating records).'],
+                   'tags': ['Workflow vs Loop', 'Risk Tiers']},
+                  {'title': 'Sketch the Core Boxes First (V0 → V1)',
+                   'items': ['<strong>Minimum box list:</strong> client + API gateway (auth, quotas), an agent loop runner (the harness), a model gateway, tools behind a permission-checking proxy, a sandbox if the agent runs code, a run store + memory, and traces feeding offline evals. Naming these in the first two minutes gives the rest of the discussion a map.',
+                             '<strong>Grow it only when needed:</strong> V0 is one loop with 3–5 read-only tools and full step logging; add a durable run store and approvals once there are writes or long runs, a sandbox once code execution is needed, and subagents only for parallel read-only fan-out.'],
+                   'tags': ['Components', 'V0 → V1']},
+                  {'title': 'Design the Orchestrator, Tools & Loop Limits',
+                   'items': ['<strong>One lead orchestrator:</strong> keep a single lead agent in charge of writes; only spin up parallel read-only helpers for independent batch lookups (such as reading 10 resumes or 5 filings at once).',
+                             '<strong>Clean tools &amp; hard limits:</strong> bundle tiny API calls into high-level tools, load instructions only when needed so prompts stay short, check user permissions on every read, and cap max steps, time, cost, and repeated identical calls.'],
+                   'tags': ['Orchestrator', 'Tools', 'Limits']},
+                  {'title': 'Manage Working Context & Three Memory Layers',
+                   'items': ['<strong>Keep the top of the prompt fixed:</strong> leave system instructions and tool lists unchanged at the top so GPU prefix caching stays warm; store bulky tool outputs behind short file or table handles and summarize older turns while keeping IDs, rules, and error messages intact.',
+                             '<strong>Three separate memory layers:</strong> separate (1) current working context, (2) a durable step-by-step run log for crash recovery and audits, and (3) editable long-term user preferences so unverified guesses do not pollute future runs.'],
+                   'tags': ['Context', 'Prefix Cache', 'Memory']},
+                  {'title': 'Protect Against Untrusted Text & Permission Leaks',
+                   'items': ['<strong>Treat external text as untrusted:</strong> emails, web pages, and resumes can hide malicious instructions; separate reading from acting so a read-only parser pulls structured fields while a separate planner handles actions under hard code rules.',
+                             '<strong>Lock down secrets &amp; outbound calls:</strong> keep API keys outside the sandbox in a host proxy, restrict outbound domains, and log every action with source citations.'],
+                   'tags': ['Security', 'ACLs', 'Audit']},
+                  {'title': 'Evals & Production Observability',
+                   'items': ['<strong>Grade real outcomes across repeated runs:</strong> test in resettable sandboxes and check final database/file state (consistency across all tries, not just 1-in-5 luck); use code checks for rules and schemas, and human-checked binary LLM judges only for subjective quality.',
+                             '<strong>Track live behavior:</strong> log every step, watch implicit user signals (accept rate, manual edits, copies, immediate re-asks), and turn confirmed production bugs into permanent offline tests.'],
+                   'tags': ['Evals', 'Observability', 'Tracing']}]}}
 
 
 LC_GROUPS = [
@@ -211,16 +236,26 @@ def load_files(specs: list[tuple[str, str]]) -> list[dict[str, str]]:
     return [{"label": label, "path": rel, "code": (ROOT / rel).read_text()} for label, rel in specs]
 
 
+DIAGRAMS = ["recommender", "rag", "agent", "coding", "research"]
+
+
+def render_design_references() -> str:
+    html = (ROOT / "study-hub/design-references.html").read_text()
+    for name in DIAGRAMS:
+        html = html.replace("{{" + name + "}}", (ROOT / f"study-hub/diagrams/{name}.svg").read_text())
+    return html
+
+
 def build() -> None:
     total_lc = sum(len(g["problems"]) for g in LC_GROUPS)
     assert total_lc == 75, f"Expected 75 LeetCode problems, found {total_lc}"
 
     payload = {
-        "frameworks": {"ml": FRAMEWORKS["ml"]},
+        "frameworks": {"ml": FRAMEWORKS["ml"], "agent": FRAMEWORKS["agent"]},
         "theory": json.loads((ROOT / "curriculum/ml_theory.json").read_text()),
-        "diagrams": {name: (ROOT / f"study-hub/diagrams/{name}.svg").read_text() for name in ["recommender", "rag"]},
+        "diagrams": {name: (ROOT / f"study-hub/diagrams/{name}.svg").read_text() for name in DIAGRAMS},
         "classics": load_files(CLASSIC_SPECS),
-        "designReferences": (ROOT / "study-hub/design-references.html").read_text().replace("{{recommender}}", (ROOT / "study-hub/diagrams/recommender.svg").read_text()).replace("{{rag}}", (ROOT / "study-hub/diagrams/rag.svg").read_text()),
+        "designReferences": render_design_references(),
         "lcGroups": LC_GROUPS,
         "mlFiles": load_files(ML_FILES),
     }

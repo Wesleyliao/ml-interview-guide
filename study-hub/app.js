@@ -7,6 +7,32 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({
 
 const COOKIE_NAME = 'lc75_done';
 const STORAGE_FALLBACK = 'lc75_done_fallback';
+const THEME_KEY = 'study_hub_theme';
+
+function loadTheme() {
+  let saved = '';
+  try { saved = localStorage.getItem(THEME_KEY) || ''; } catch {}
+  if (!saved && document.cookie) {
+    const m = document.cookie.match(new RegExp('(?:^|; )' + THEME_KEY + '=([^;]*)'));
+    if (m) saved = decodeURIComponent(m[1]);
+  }
+  if (saved === 'dark' || saved === 'light') return saved;
+  const prefersDark = Boolean(window.matchMedia?.('(prefers-color-scheme: dark)')?.matches);
+  return prefersDark ? 'dark' : 'light';
+}
+
+function applyTheme(theme, persist = false) {
+  if (document.documentElement?.dataset) document.documentElement.dataset.theme = theme;
+  const btn = document.getElementById?.('theme-toggle');
+  if (btn) {
+    btn.textContent = theme === 'dark' ? '☀ Light' : '☾ Dark';
+    btn.setAttribute?.('aria-pressed', String(theme === 'dark'));
+  }
+  if (persist) {
+    document.cookie = `${THEME_KEY}=${encodeURIComponent(theme)}; max-age=31536000; path=/; SameSite=Lax`;
+    try { localStorage.setItem(THEME_KEY, theme); } catch {}
+  }
+}
 
 function loadSolved() {
   const m = document.cookie.match(new RegExp('(?:^|; )' + COOKIE_NAME + '=([^;]*)'));
@@ -30,11 +56,12 @@ function saveSolved(set) {
 
 let solved = loadSolved();
 let lcFilter = 'all';
+let designKind = 'ml';
 
-function renderFrameworkCards(kind) {
+function renderFrameworkCards(kind, showTipHint = false) {
   const fw = COURSE.frameworks[kind];
-  return `<ol class="framework-list">${fw.steps.map(s => `<li><h3>${esc(s.title)}</h3><ul>${s.items.map(item=>`<li>${item}</li>`).join('')}</ul></li>`).join('')}</ol>
-    <p class="theory-notation">Click or hover <span class="concept-demo">dotted terms</span> for inline definitions.</p>`;
+  const hint = showTipHint ? `<p class="theory-notation">Click or hover <span class="concept-demo">dotted terms</span> for inline definitions.</p>` : '';
+  return `<ol class="framework-list">${fw.steps.map(s => `<li><h3>${esc(s.title)}</h3><ul>${s.items.map(item=>`<li>${item}</li>`).join('')}</ul></li>`).join('')}</ol>${hint}`;
 }
 
 const CONCEPT_TIPS = {
@@ -217,13 +244,57 @@ const CONCEPT_TIPS = {
   'error-analysis-axial': {
     title: 'Reading Failure Logs First (Open & Axial Coding)',
     body: 'Instead of guessing at generic 1–5 rubrics upfront, read 50–100 real agent traces and jot down the *first thing that broke* (**open coding**), then group those notes into 5–8 concrete bug categories (**axial coding**) and count them. Usually 2–3 bugs cause 60–80% of failures—turn those into fast Python tests first and human-checked binary LLM judges second.'
+  },
+  'durable-pause-resume': {
+    title: 'Durable Checkpoints & Approval Pause/Resume',
+    body: 'Instead of keeping a server thread alive for hours waiting for a human to approve an email or database write, the agent harness saves a checkpoint (`WAITING_FOR_APPROVAL` plus the exact action payload) to Postgres/Temporal and frees the worker completely. When the user clicks Approve, the API verifies the payload matches and wakes up a fresh worker to resume from that exact step.'
+  },
+  'resumable-streams': {
+    title: 'Numbered Event Streams & Distributed Stop',
+    body: 'Publishing every step (`tool_start`, `tool_done`, `token`) with a sequential `event_id` into Redis Streams or Kafka lets a dropped browser reconnect with `Last-Event-ID` and catch up without losing or duplicating text. Clicking **Stop** flips a shared cancel flag checked before every next LLM call or write tool—closing the HTTP socket alone leaves background loops burning money.'
+  },
+  'rubric-tiers': {
+    title: 'Global, Task-Specific & Case-Specific Rubrics',
+    body: '**Global rubrics** check universal baselines (safety, no leaked data, valid format). **Task-specific rubrics** check rules for one workflow (e.g., all recruiting emails or earnings memos). **Case-specific rubrics** (like OpenAI HealthBench) attach custom Yes/No checklist items to *one* specific tricky test case (e.g., *"Caught the Q2 restatement in Note 14"*).'
+  },
+  'sse-vs-ws': {
+    title: 'SSE (Server-Sent Events) vs. WebSockets',
+    body: '**SSE** keeps one normal HTTP response open so the server can push live updates (tokens, `"searching..."`, approval cards) **one-way** to the browser—built-in auto-reconnect with `Last-Event-ID`, works cleanly through corporate proxies/load balancers, and pairs with plain `POST` calls for Stop or Approve. **WebSockets** open a persistent **two-way** channel—useful for live voice or frequent back-and-forth interruptions, with slightly more stateful infrastructure to scale.'
+  },
+  'token-buckets': {
+    title: 'Token-Aware Rate Limits (Token Buckets)',
+    body: 'Normal API limits count HTTP requests per minute, which fails for agents because one user prompt can trigger 20 LLM calls and 200k tokens inside a loop. A **token bucket** refills credits at a steady rate and deducts actual **input/output tokens (or dollars)** per step—enforced per org, per workspace, and per run alongside max-step caps.'
+  },
+  'memory-scoping': {
+    title: 'Memory Scoping & Conflict Lifecycle',
+    body: 'Long-term memory breaks when stale preferences or another team’s notes leak into future prompts. Split storage strictly by scope (**org**, **team/desk**, **user**, **thread**), write facts with timestamps, optional TTLs, and `supersedes_id` pointers so updates cleanly replace old entries, and let users inspect or delete stored preferences.'
+  },
+  'subagent-contracts': {
+    title: 'Subagent Contracts, ACLs & Partial Failures',
+    body: 'A spawned subagent starts fresh and should receive only a focused task brief plus file/table handles—not the full parent transcript. Enforce `effective_acl = parent_acl ∩ subagent_acl`, carve explicit token/time/depth budgets from the parent, and return explicit coverage gap markers when one parallel worker times out.'
+  },
+  'shared-agent-platform': {
+    title: 'Shared Agent Platform & Skills Registry',
+    body: 'Instead of every internal team rebuilding sandboxes, auth proxies, tracing, and evals, a central platform provides one durable harness, model gateway, versioned `SKILL.md`/tool registry, and repo-snapshot eval runner—letting domain teams author skills, tools, and tests while inheriting security and observability.'
+  },
+  'deterministic-reconciliation': {
+    title: 'Deterministic Reconciliation in Code',
+    body: 'LLM generation should not be trusted to silently catch unit mismatches (`thousands` vs. `millions`), fiscal-calendar offsets, subtotal errors, or GAAP vs. non-GAAP discrepancies. Running plain Python validation rules over SQL outputs and extracted quotes before synthesis surfaces mismatches explicitly.'
   }
 };
 
 function renderDesign() {
+  const activeKind = designKind === 'agent' ? 'agent' : 'ml';
+  const heading = activeKind === 'agent' ? 'Agent Design approach' : 'ML Design approach';
   return `<div class="design-reader">
-    <div class="section-head"><h2>ML Design approach</h2></div>
-    ${renderFrameworkCards('ml')}
+    <div class="section-head design-approach-head">
+      <h2>${heading}</h2>
+      <div class="approach-tabs" role="tablist" aria-label="Design approach">
+        <button type="button" class="filter-btn ${activeKind === 'ml' ? 'active' : ''}" data-approach="ml" role="tab" aria-selected="${activeKind === 'ml'}">ML Design</button>
+        <button type="button" class="filter-btn ${activeKind === 'agent' ? 'active' : ''}" data-approach="agent" role="tab" aria-selected="${activeKind === 'agent'}">Agent Design</button>
+      </div>
+    </div>
+    ${renderFrameworkCards(activeKind, true)}
     ${COURSE.designReferences}
     <div id="concept-popover" class="concept-popover" role="dialog" aria-label="Concept explanation" hidden></div>
   </div>`;
@@ -445,7 +516,37 @@ function renderPyTorch() {
 }
 
 function renderCoding() {
-  return `<h2>Coding</h2>${renderLeetCode()}`;
+  const aiCodingCard = `
+    <section class="ai-coding-card" aria-label="AI-Assisted Coding Interviews">
+      <div class="ai-coding-head">
+        <h3>AI-Assisted Coding Interviews</h3>
+        <span>Multi-file debugging, feature builds &amp; verification with an integrated AI pane</span>
+      </div>
+      <ul>
+        <li><strong>Typical format:</strong> a multi-file project with a shared AI chat pane (prompts and edits are recorded), usually moving from bug fix → new feature → optimization or concurrency follow-ups. Budget time so the first phase doesn’t eat the session.</li>
+        <li><strong>Read before prompting:</strong> skim the file layout, main interfaces, and failing tests first, then talk through the plan and data structures before opening the AI pane.</li>
+        <li><strong>Prompt narrowly, verify immediately:</strong> ask for focused helpers, tests, or refactors rather than the whole problem; run tests right away and check edge cases, complexity, and thread safety.</li>
+        <li><strong>Own the final code:</strong> understand every line you keep, simplify clumsy generated abstractions, and be ready to explain trade-offs and how you would productionize it.</li>
+      </ul>
+      <div class="ai-coding-links">
+        <p><strong>Formats &amp; tooling:</strong>
+          <a href="https://coderpad.io/resources/docs/interview/pads/interview-ai-assist/" target="_blank" rel="noopener">CoderPad AI Assist docs</a> ·
+          <a href="https://www.youtube.com/watch?v=x54vDPcSGao" target="_blank" rel="noopener">Coding with AI walkthrough (video)</a> ·
+          <a href="https://app.coderpad.io/sandbox" target="_blank" rel="noopener">CoderPad sandbox</a> ·
+          <a href="https://www.hellointerview.com/learn/ai-coding/overview/interview-formats" target="_blank" rel="noopener">Interview formats</a></p>
+        <p><strong>Core skills:</strong>
+          <a href="https://www.hellointerview.com/learn/ai-coding/fundamentals/codebase-orientation" target="_blank" rel="noopener">Codebase orientation</a> ·
+          <a href="https://www.hellointerview.com/learn/ai-coding/fundamentals/planning-your-approach" target="_blank" rel="noopener">Planning your approach</a> ·
+          <a href="https://www.hellointerview.com/learn/ai-coding/fundamentals/driving-the-ai" target="_blank" rel="noopener">Driving the AI</a> ·
+          <a href="https://www.hellointerview.com/learn/ai-coding/fundamentals/verification-and-testing" target="_blank" rel="noopener">Verification &amp; testing</a></p>
+        <p><strong>Practice:</strong>
+          <a href="https://www.hellointerview.com/learn/ai-coding/overview/introduction" target="_blank" rel="noopener">AI coding guide (overview)</a> ·
+          <a href="https://www.hellointerview.com/learn/ai-coding/problem-breakdowns/task-scheduler" target="_blank" rel="noopener">Worked example: task scheduler</a> ·
+          <a href="https://www.hellointerview.com/practice/ai-coding" target="_blank" rel="noopener">Timed practice problems</a></p>
+      </div>
+    </section>
+  `;
+  return `<h2>Coding</h2>${aiCodingCard}${renderLeetCode()}`;
 }
 
 function render() {
@@ -537,6 +638,11 @@ window.addEventListener('scroll', () => {
 }, { passive: true });
 
 document.addEventListener('click', (e) => {
+  if (e.target.closest?.('#theme-toggle')) {
+    const next = (document.documentElement?.dataset?.theme === 'dark') ? 'light' : 'dark';
+    applyTheme(next, true);
+    return;
+  }
   if (e.target.closest?.('.concept-popover-close')) {
     closeConceptTip();
     return;
@@ -550,6 +656,12 @@ document.addEventListener('click', (e) => {
   }
   if (activeTipBtn && !e.target.closest?.('#concept-popover')) {
     closeConceptTip();
+  }
+  const approachBtn = e.target.closest?.('[data-approach]');
+  if (approachBtn) {
+    designKind = approachBtn.dataset.approach === 'agent' ? 'agent' : 'ml';
+    $('#app').innerHTML = renderDesign();
+    return;
   }
   const jump = e.target.closest('[data-design-jump]');
   if (jump) {
@@ -587,4 +699,5 @@ window.addEventListener('hashchange', () => {
   render();
 });
 
+applyTheme(loadTheme(), false);
 render();

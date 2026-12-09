@@ -4,6 +4,18 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI & ML Interview Guide</title>
+<script>
+(function () {
+  var saved = '';
+  try { saved = localStorage.getItem('study_hub_theme') || ''; } catch (e) {}
+  if (!saved) {
+    var m = document.cookie.match(/(?:^|; )study_hub_theme=([^;]*)/);
+    if (m) saved = decodeURIComponent(m[1]);
+  }
+  var dark = saved ? saved === 'dark' : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+})();
+</script>
 <link rel="stylesheet" href="vendor/katex/katex.min.css">
 <script src="vendor/katex/katex.min.js"></script>
 <style>/* COURSE_CSS */</style>
@@ -12,12 +24,15 @@
 <header class="topbar">
   <div class="topbar-inner">
     <a class="brand" href="#design">AI / ML Prep</a>
-    <nav class="tabs" id="nav-tabs" aria-label="Sections">
-      <a href="#design" data-tab="design">ML Design</a>
-      <a href="#theory" data-tab="theory">ML Theory</a>
-      <a href="#mlcoding" data-tab="mlcoding">ML Coding</a>
-      <a href="#coding" data-tab="coding">Coding</a>
-    </nav>
+    <div class="topbar-right">
+      <nav class="tabs" id="nav-tabs" aria-label="Sections">
+        <a href="#design" data-tab="design">ML Design</a>
+        <a href="#theory" data-tab="theory">ML Theory</a>
+        <a href="#mlcoding" data-tab="mlcoding">ML Coding</a>
+        <a href="#coding" data-tab="coding">Coding</a>
+      </nav>
+      <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Toggle dark mode">☾ Dark</button>
+    </div>
   </div>
 </header>
 

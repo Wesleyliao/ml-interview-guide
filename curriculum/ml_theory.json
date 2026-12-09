@@ -2246,6 +2246,55 @@
   {
     "group": "Applied AI, agents & evaluation",
     "subgroup": "Agent architectures, tools & security",
+    "q": "Agent memory architecture: scoping, conflict resolution, and context compaction?",
+    "a": "Unstructured long-term memory quickly turns into a bug factory when stale preferences, unverified guesses, or another team's notes get injected into future runs. Production memory splits strictly by **scope** (`org` / `team-or-desk` / `user` / `thread`), stores long-term facts as **timestamped, editable records with superseding IDs and TTLs**, and pins critical state verbatim whenever working context compacts.",
+    "detail": "Four operational design choices separate durable memory from a noisy vector dump: **(1) Scope & permission boundaries:** org-wide memory holds shared glossaries and versioned `SKILL.md` playbooks; team/desk memory stays isolated behind internal access/information barriers; user memory holds editable preferences (`'report figures in USD millions'`); thread memory holds scratch state for one run. **(2) Controlled writes & conflict resolution:** instead of auto-saving every assistant summary into a vector DB, write only explicit user preferences or verified facts with `updated_at`, `source_run_id`, optional TTL, and `supersedes_id` so newer facts replace older ones cleanly rather than contradicting each other in retrieval. **(3) Compaction anatomy:** when working context hits ~60–70% of the window, summarize verbose tool outputs while keeping four fields verbatim—the user's goal/constraints, verified facts with their file/table handle IDs, failed tool attempts with exact error messages (so the agent does not repeat the same broken call), and pending approval state. **(4) Editability:** giving users a simple UI to inspect and delete stored memories prevents silent poisoning.",
+    "comparison": {
+      "headers": [
+        "Memory Scope",
+        "What lives here",
+        "Failure mode without boundaries"
+      ],
+      "rows": [
+        [
+          "Org / Global",
+          "Shared definitions, canonical entity maps, versioned `SKILL.md` playbooks",
+          "Individual user habits accidentally override company-wide conventions."
+        ],
+        [
+          "Team / Desk",
+          "Group templates, domain notes, shared research workflows",
+          "Cross-team or restricted-wall facts leak into unauthorized users' prompts."
+        ],
+        [
+          "User",
+          "Editable formatting preferences, recurring contacts, saved tool defaults",
+          "Stale or hallucinated preferences persist silently without TTL or edit controls."
+        ],
+        [
+          "Thread / Run",
+          "Active plan, file/table handles, recent tool errors, pending approvals",
+          "Context rot or lost handle IDs when compaction strips exact identifiers."
+        ]
+      ]
+    },
+    "nuance": "Separating **procedural memory** (versioned, code-reviewed `SKILL.md` playbooks on how to run a workflow) from **episodic memory** (past chat logs) avoids letting one messy historical conversation dictate future tool behavior.",
+    "example": "A user switches from reporting in EUR to USD in June. Writing a new preference row with `supersedes_id = pref_12` marks the old EUR row inactive instead of leaving both vectors competing in similarity search.",
+    "follow": "Why is preserving failed tool error messages across context compaction more helpful than summarizing the trajectory as if everything succeeded cleanly?",
+    "sources": [
+      {
+        "title": "Anthropic: Effective Context Engineering for AI Agents",
+        "url": "https://www.anthropic.com/research/effective-context-engineering-for-ai-agents"
+      },
+      {
+        "title": "Anthropic: Effective Harnesses for Long-Running Agents",
+        "url": "https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents"
+      }
+    ]
+  },
+  {
+    "group": "Applied AI, agents & evaluation",
+    "subgroup": "Agent architectures, tools & security",
     "q": "Single agent vs. multi-agent: when do subagents actually help?",
     "a": "A **single agent** is usually the cleanest default because every extra handoff loses context, adds latency, and introduces coordination bugs. **Subagents** help mainly when isolating noisy read-only searches from the main context (such as reading 5 separate filings or grepping 3 repos in parallel and returning short summaries), whereas running multiple *writing* agents in parallel on shared files or state creates merge and assumption conflicts.",
     "detail": "A common trap is splitting one problem into roleplay personas (`PM agent`, `Coder agent`, `Reviewer agent`) that chat back and forth. As Cognition showed, two agents editing the same codebase or document inevitably make conflicting unspoken assumptions about naming, schemas, or edge cases because neither sees the other's full thought process—creating integration bugs at 3–5× the token cost. By contrast, **one lead agent + parallel read-only subagents** works cleanly when sub-tasks are independent and noisy: each subagent burns 30,000 tokens reading logs or PDFs inside its own throwaway window, then returns just a clean 400-token brief with citations so the main agent stays sharp. When a product genuinely spans separate permission zones (like billing vs. technical support), use explicit **handoffs** where only one agent owns the turn at a time.",
@@ -2289,6 +2338,45 @@
       {
         "title": "Anthropic: Building Effective Agents",
         "url": "https://www.anthropic.com/research/building-effective-agents"
+      }
+    ]
+  },
+  {
+    "group": "Applied AI, agents & evaluation",
+    "subgroup": "Agent architectures, tools & security",
+    "q": "Multi-agent handoffs: context contracts, budget/ACL propagation, and partial failures?",
+    "a": "Once an orchestrator spawns subagents or hands off to specialists, reliability depends on strict runtime contracts rather than clever prompts: pass a **narrow task brief + handles** instead of the full transcript, enforce **permission intersection** (`parent_acl ∩ subagent_acl`), slice **token/step/depth budgets** out of the parent cap, and surface **partial failures** explicitly.",
+    "detail": "Four mechanics prevent multi-agent runs from cascading into timeouts or leaks: **(1) Subagent-as-tool vs. specialist handoff:** use a bounded subagent-as-tool when the parent needs a typed brief + citations back (e.g., summarizing one filing or repo module); use a specialist handoff (transferring active turn ownership with a strict hop limit) when distinct domains require separate toolsets and compliance boundaries. **(2) Context contracts:** a child worker starts fresh and sees only the explicit task brief, output schema, and file/table handles—avoiding multiplying a 40k-token parent history by 5 workers—and returns structured fields plus verbatim source IDs so the parent can verify claims. **(3) Budget, depth, and ACL inheritance:** every child runs under the *intersection* of the user's ACL and the subagent's role (never escalating privileges), draws from a carved sub-budget of tokens/wall-clock time, and enforces `max_depth = 1–2` so subagents cannot recursively fork. **(4) Partial failure handling:** if 4 of 5 parallel read-only subagents finish and 1 times out, return the 4 verified outputs with an explicit missing-coverage marker rather than silently dropping the 5th entity or discarding completed work.",
+    "comparison": {
+      "headers": [
+        "Delegation Pattern",
+        "Who owns the turn",
+        "Key guardrail"
+      ],
+      "rows": [
+        [
+          "Subagent-as-tool (parallel fan-out)",
+          "Parent orchestrator keeps control and synthesizes outputs",
+          "Narrow brief, carved token/time cap, explicit partial-failure reporting."
+        ],
+        [
+          "Specialist handoff (router)",
+          "Receiving specialist takes ownership of the conversation",
+          "Max handoff hop cap (prevents ping-pong) + strict per-zone ACL check."
+        ]
+      ]
+    },
+    "nuance": "If a parent orchestrator shares one shared mutable workspace with multiple concurrent subagents, file/database edits race—restrict parallel subagents to read-only tasks or strictly disjoint Copy-on-Write worktrees.",
+    "example": "A research orchestrator fans out 5 parallel subagents across 5 company filings with a 15-second timeout and 20k-token cap each. Subagent #4 hits a slow PDF service and times out; the orchestrator renders the 4 completed peers with a clear `'Company #4 timed out — retry'` flag instead of presenting a 4-company average as 5.",
+    "follow": "Why should a subagent inherit the intersection of the caller's ACL and its own tool permissions rather than running under a shared service-account identity?",
+    "sources": [
+      {
+        "title": "Anthropic: Building Effective Agents",
+        "url": "https://www.anthropic.com/research/building-effective-agents"
+      },
+      {
+        "title": "Anthropic: Managed Agents",
+        "url": "https://www.anthropic.com/research/managed-agents"
       }
     ]
   },
@@ -2373,6 +2461,55 @@
       {
         "title": "Ong et al.: RouteLLM — Learning to Route LLMs with Preference Data",
         "url": "https://arxiv.org/abs/2406.18665"
+      }
+    ]
+  },
+  {
+    "group": "Applied AI, agents & evaluation",
+    "subgroup": "Agent architectures, tools & security",
+    "q": "Durable agent execution: crash recovery, resumable streaming, and approval pause/resume?",
+    "a": "Production agents cannot keep everything in one fragile server thread. Separating a **stateless harness worker** from an **append-only durable run store** (checkpointing after every model/tool step), a **numbered event stream** (so dropped browsers reconnect with `Last-Event-ID`), and **pause/resume checkpoints** (freeing compute during multi-hour human approvals) makes long runs survive crashes, disconnects, and user Stop clicks cleanly.",
+    "detail": "Four concrete failure modes break naive agent servers: **(1) Crash mid-write:** saving a deterministic retry key (`idempotency_key`) in Postgres *before* calling a write API ensures a restarted worker never double-sends an email or double-updates a record. **(2) Human approval wait:** instead of blocking a worker thread for 6 hours, write a `WAITING_FOR_APPROVAL` checkpoint tied to the exact payload hash (plus an expiry or freshness check), release the worker, and wake up a fresh worker via a resume signal once the user clicks Approve. **(3) Browser disconnect:** publish every status event and token with a sequential `event_id` to Redis Streams or Kafka so clients resume without losing or duplicating output. **(4) Clicking Stop:** closing the browser socket does not stop a backend loop—flip a shared cancel flag checked before every next LLM call and write tool, and kill any active sandbox process.",
+    "comparison": {
+      "headers": [
+        "Failure / Event",
+        "Naive Server Behavior",
+        "Durable Architecture Fix"
+      ],
+      "rows": [
+        [
+          "Worker crash mid-write",
+          "Retries and executes the write twice",
+          "Append-only step checkpoint + pre-logged retry key deduplicated by target API."
+        ],
+        [
+          "6-hour human approval",
+          "HTTP timeout or idle blocked container",
+          "`WAITING_FOR_APPROVAL` checkpoint + payload hash → release worker → resume signal."
+        ],
+        [
+          "User clicks Stop",
+          "Socket closes; backend keeps spending tokens",
+          "Shared cancel flag checked before every LLM/write step + kill active sandbox."
+        ],
+        [
+          "Wi-Fi drop mid-stream",
+          "Lost partial answer or duplicate text on reload",
+          "Numbered event stream (`event_id`) + client reconnect via `Last-Event-ID`."
+        ]
+      ]
+    },
+    "nuance": "When resuming after a multi-hour human approval, re-check freshness before executing the write (e.g., verify the calendar slot is still free or the record version matches) so a stale approval does not overwrite newer changes.",
+    "example": "A recruiting agent proposes a 2 PM panel and pauses at `WAITING_FOR_APPROVAL`. The worker shuts down immediately; 4 hours later the recruiter clicks Approve, triggering a fresh worker that verifies the 2 PM slot is still open and books it with `idempotency_key = run_81_step_5`.",
+    "follow": "Why are plain HTTP request-per-minute limits not enough for agent APIs, and what three quota layers should replace them?",
+    "sources": [
+      {
+        "title": "Anthropic: Managed Agents",
+        "url": "https://www.anthropic.com/research/managed-agents"
+      },
+      {
+        "title": "Anthropic: Effective Harnesses for Long-Running Agents",
+        "url": "https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents"
       }
     ]
   },
@@ -2632,15 +2769,63 @@
   {
     "group": "Applied AI, agents & evaluation",
     "subgroup": "Error analysis, observability & evaluation",
-    "q": "How do you validate an LLM judge?",
-    "a": "Define a narrow rubric, compare judgments against held-out human labels, and investigate systematic disagreements. A model-generated score is a measurement instrument that needs validation.",
-    "detail": "Use deterministic checks for parsable facts, arithmetic and final state. Use semantic judges for criteria that genuinely require interpretation, with supporting evidence. Blind system identity and randomize pair order; inspect length/style bias. Keep grader versions fixed during comparisons and periodically recheck them as tasks change.",
-    "example": "A judge rewards a polished answer that omits a required spreadsheet tab. A deterministic tab-existence check catches a failure the prose rubric missed.",
-    "follow": "How would you handle disagreement among humans? What changes when the judge and candidate are the same model family?",
+    "q": "How do you design, calibrate, and use rubrics for agent evaluation?",
+    "a": "Vague 1–5 overall scores rarely agree across reviewers. A more reliable approach structures rubrics in **three tiers**—**global** baselines, **task-specific** workflow rules, and **case-specific** checklists—written as crisp **Yes/No (`PASS/FAIL`)** items derived from real failure traces, gated per criterion in CI, and mapped back to specific engineering fixes.",
+    "detail": "Four habits make rubrics practical in day-to-day iteration: **(1) Author from real traces:** read 50–100 runs, group recurring subjective errors, and write one focused Yes/No check per criterion (keeping objective checks like schema, citations, and final DB state in plain code). **(2) Four-part judge prompt:** give each check a clear domain definition, explicit borderline rules, an instruction to **quote evidence and reason first** before outputting the verdict, and 2–3 labeled borderline examples. **(3) Check human alignment before automating:** have two reviewers grade 30–50 cases first—if humans disagree (low Cohen's κ), tighten the rubric wording before writing an LLM judge. **(4) Gate and fix per criterion:** track pass rates *per rubric item* in CI so a factual drop cannot hide behind a higher blended score, map each failing cluster to the right fix (retrieval, tools, skills, or fine-tuning), and keep a held-out human-reviewed slice to catch judge overfitting.",
+    "comparison": {
+      "headers": [
+        "Rubric Tier",
+        "Scope",
+        "Example Binary Check"
+      ],
+      "rows": [
+        [
+          "Global rubric",
+          "Every run across the whole product",
+          "Does not leak unauthorized data; abstains cleanly when evidence is missing."
+        ],
+        [
+          "Task-specific rubric",
+          "All runs of one workflow (e.g., memos, recruiting)",
+          "Includes units on every figure; cites exact source spans; matches required tone."
+        ],
+        [
+          "Case-specific rubric",
+          "One specific tricky test case (e.g., HealthBench)",
+          "Caught the Q2 restatement in Note 14; flagged the hiring manager's Friday conflict."
+        ]
+      ]
+    },
+    "nuance": "Bundling 6 criteria into one monolithic judge prompt lets tone, accuracy, and completeness bleed into one another—splitting each binary rubric item into its own short check keeps failures cleanly attributable.",
+    "example": "A recruiting outreach eval uses code checks for forbidden sends and calendar collisions, a task-specific binary judge for professional tone, and case-specific checks like `\"Mentioned the role is hybrid in NYC\"`—tracking each item separately in CI.",
+    "follow": "If a prompt tweak pushes your LLM judge pass rate from 78% to 94% while user edit rates stay flat, what probably happened and how do you diagnose it?",
     "sources": [
       {
-        "title": "Agent evaluation design",
+        "title": "Hamel Husain: A Field Guide to Rapidly Improving AI Products",
+        "url": "https://hamel.dev/blog/posts/field-guide/"
+      },
+      {
+        "title": "Anthropic: Demystifying Evals for AI Agents",
         "url": "https://www.anthropic.com/research/demystifying-evals-for-ai-agents"
+      }
+    ]
+  },
+  {
+    "group": "Applied AI, agents & evaluation",
+    "subgroup": "Error analysis, observability & evaluation",
+    "q": "How do you validate an LLM judge?",
+    "a": "Treat an LLM judge like a noisy classifier that must be calibrated against held-out human labels: audit **true positive rate (TPR)** and **true negative rate (TNR)** separately, control for **position, verbosity, and self-preference bias**, and freeze the grader version before comparing models.",
+    "detail": "Raw overall accuracy hides dangerous asymmetry—a judge that passes 95% of good runs (high TPR) but also passes 40% of broken runs (60% TNR) will rubber-stamp regressions. Validate every binary judge on 50–100 human-labeled traces, inspect its reasoning on every false positive and false negative to refine borderline rules, and use TPR/TNR to correct raw observed pass rates (`p_obs = p_true · TPR + (1 − p_true) · (1 − TNR)`). On pairwise comparisons, blind model names and swap A/B order to cancel position bias, watch for verbosity and same-family self-preference bias, and re-audit periodically as prompts and traffic drift.",
+    "example": "A judge rewards a polished, verbose memo that omits a required caveat. Auditing TNR against 80 human-labeled traces exposes a 55% false-pass rate on that failure mode, leading to a stricter borderline example and a deterministic check for required fields.",
+    "follow": "How does a judge with 92% TPR and 80% TNR distort observed pass rates when true model quality moves from 70% to 85%—and what changes when the judge and candidate share the same model family?",
+    "sources": [
+      {
+        "title": "Eugene Yan: Evaluating the Effectiveness of LLM-Evaluators",
+        "url": "https://eugeneyan.com/writing/llm-evaluators"
+      },
+      {
+        "title": "Zheng et al.: Judging LLM-as-a-Judge (MT-Bench)",
+        "url": "https://arxiv.org/abs/2306.05685"
       }
     ]
   },
@@ -2649,7 +2834,7 @@
     "subgroup": "Error analysis, observability & evaluation",
     "q": "How do you measure agent success across repeated runs?",
     "a": "Grade the final deliverable or environment state, along with prohibited side effects. Repeat trials to estimate reliability, and report cost and latency for the actual deployment policy.",
-    "detail": "Separate infrastructure failures from agent errors, but report their user-facing impact too. At-least-one success among k attempts measures a different policy from one-shot success or all-k consistency. A successful transcript claim is not a verified state change. Hold out task templates and compare models on matched, resettable environments.",
+    "detail": "Separate infrastructure failures from agent errors, but report their user-facing impact too. At-least-one success among k attempts measures a different policy from one-shot success or all-k consistency. A successful transcript claim is not a verified state change. Hold out task templates and compare models on matched, resettable environments. When an external tool like live web search cannot be mocked cleanly by exact query string, test against a saved local snapshot of pages (so the agent can still write its own queries), inject fixed search outputs to test later steps on their own, or run the old and new versions side-by-side at the same time and check that every claim matches the pages actually fetched.",
     "example": "An agent says it saved a report, but no file exists. Outcome validation fails even if its final message sounds perfect.",
     "follow": "Who selects the winning attempt in best-of-k? How would you restore the environment between trials?",
     "sources": [
