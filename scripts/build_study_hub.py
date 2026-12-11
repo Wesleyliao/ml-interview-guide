@@ -239,11 +239,14 @@ def load_files(specs: list[tuple[str, str]]) -> list[dict[str, str]]:
 DIAGRAMS = ["recommender", "rag", "agent", "coding", "research"]
 
 
-def render_design_references() -> str:
-    html = (ROOT / "study-hub/design-references.html").read_text()
-    for name in DIAGRAMS:
-        html = html.replace("{{" + name + "}}", (ROOT / f"study-hub/diagrams/{name}.svg").read_text())
-    return html
+def render_design_references() -> dict[str, str]:
+    pages = {}
+    for kind in ("ml", "agent"):
+        html = (ROOT / f"study-hub/design-{kind}.html").read_text()
+        for name in DIAGRAMS:
+            html = html.replace("{{" + name + "}}", (ROOT / f"study-hub/diagrams/{name}.svg").read_text())
+        pages[kind] = html
+    return pages
 
 
 def build() -> None:

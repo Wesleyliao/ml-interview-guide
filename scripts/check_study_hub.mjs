@@ -14,7 +14,7 @@ console.log(`Passed: minimalist hub verified (${count} LeetCode items, shared de
 const source = await Deno.readTextFile('study-hub/app.js');
 const functions = source.slice(source.indexOf('function renderFrameworkCards'), source.indexOf('function render()'));
 const escape = s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const verify = new Function('COURSE','esc','katex',`let designKind='ml'; ${functions}; return [renderDesign(),renderTheory(),renderMLCoding(),highlightPython('x = "<script>" # comment')];`);
+const verify = new Function('COURSE','esc','katex',`${functions}; return [renderDesign('ml')+renderDesign('agent'),renderTheory(),renderMLCoding(),highlightPython('x = "<script>" # comment')];`);
 const [design,theory,coding,highlight] = verify(course,escape,katex);
 if (!design.includes('<svg') || !design.includes('framework-list')) throw Error('Missing design diagrams/list');
 if (!theory.includes('Bias versus variance') || !coding.includes('LinearRegressor')) throw Error('Missing new material');
@@ -103,6 +103,10 @@ if (scrollTarget !== locationStub.hash.split('/')[1] || !appNode.innerHTML.inclu
 locationStub.hash='#design';
 runRouter(course,documentStub,windowStub,locationStub,{getItem:()=>null},katex);
 if (!appNode.innerHTML.includes('ML Design approach') || scrollTarget!=='top') throw Error('Design route regressed');
+locationStub.hash='#agent';
+runRouter(course,documentStub,windowStub,locationStub,{getItem:()=>null},katex);
+if (!appNode.innerHTML.includes('Agent Design approach') || !appNode.innerHTML.includes('id="knowledge-agent"') || appNode.innerHTML.includes('id="recommender"')) throw Error('Agent route regressed');
+if (!shell.includes('data-tab="agent"')) throw Error('Agent Design tab missing');
 console.log(`Passed: ${course.theory.length} visible theory topics, contents links, direct routes, comparisons and safe math formatting.`);
 
 if (course.classics.some(f=>/import torch/.test(f.code))) throw Error('Core coding must be framework-independent');

@@ -1,0 +1,163 @@
+<div class="design-primers">
+  <strong>Primers:</strong>
+  <a href="https://eugeneyan.com/writing/system-design-for-discovery" target="_blank" rel="noopener">Eugene Yan’s Discovery Guide</a> ·
+  <a href="https://blog.reachsumit.com/" target="_blank" rel="noopener">Sumit’s Diary</a> ·
+  <a href="https://github.com/alirezadir/AIMLInterviews" target="_blank" rel="noopener">alirezadir Case Studies</a> ·
+  <a href="https://aman.ai/primers/ai/" target="_blank" rel="noopener">Aman’s AI Primers</a> ·
+  <a href="https://vinija.ai/concepts/loss/" target="_blank" rel="noopener">Vinija’s Loss Primer</a>
+</div>
+
+<nav class="design-index" aria-label="Reference designs">
+  <span class="design-index-label">Jump to essay:</span>
+  <a href="#recommender" data-design-jump="recommender">1. Recommender &amp; Ads Marketplace</a>
+  <a href="#scarce-labels" data-design-jump="scarce-labels">2. Scarce-Label Bootstrapping</a>
+</nav>
+
+<article class="design-essay" id="recommender">
+  <header class="essay-header">
+    <span class="essay-kicker">Reference Design 01 · Discovery, Feature Stores &amp; Monetization</span>
+    <h2>Designing a Recommender &amp; Ads Marketplace</h2>
+    <p class="essay-lede">A home feed or marketplace search has ~10 million eligible items and ~150 milliseconds to return 20 results. Optimizing purely for clicks rewards clickbait, scoring every item with a deep network exceeds latency budgets, and re-implementing offline SQL features in online serving code introduces train–serve skew.</p>
+  </header>
+
+  <div class="diagram">{{recommender}}</div>
+
+  <h3>What each box does, how it is usually built &amp; what it stores</h3>
+  <div class="clean-table-wrap"><table><thead><tr><th>Component</th><th>Job</th><th>Typical setup</th><th>What it stores</th></tr></thead><tbody>
+  <tr><td><strong>Client UI + LB / API</strong></td><td>Sends the feed request; later sends click / conversion / hide events tagged with the same <code>request_id</code>.</td><td>Mobile/web app, load balancer, API gateway with auth.</td><td>Nothing durable.</td></tr>
+  <tr><td><strong>Rec Service &amp; Re-ranker</strong></td><td>Orchestrates the funnel inside ~150 ms, applies business policy, logs what was shown.</td><td>Stateless Java/Go/Python service; parallel fan-out with per-source timeouts.</td><td>Nothing—reads from stores, writes to Kafka.</td></tr>
+  <tr><td><strong>Redis request cache</strong></td><td>Serves repeat/pagination requests and the fallback list if ranking times out.</td><td>Redis with short TTL (seconds to minutes).</td><td>Recently served slates; precomputed popular / cold-start lists.</td></tr>
+  <tr><td><strong>Retrieval sources</strong></td><td>Cut ~10M items to ~500 candidates from several cheap sources at once.</td><td>ANN index (HNSW / IVF-PQ via FAISS, ScaNN, Milvus), follow-graph lookups, fresh-item pool, ads index.</td><td>Versioned item embeddings + index; graph edges; last-hour items.</td></tr>
+  <tr><td><strong>Merge, dedup &amp; filter</strong></td><td>Removes seen, ineligible, or blocked items before paying for ranking.</td><td>In-process rules + per-user <button type="button" class="concept-term" data-tip="bloom-filter">Bloom filter</button>.</td><td>Seen-item filters (Redis), eligibility rules.</td></tr>
+  <tr><td><strong>Light → heavy ranker</strong></td><td>Scores candidates on several outcomes with calibrated probabilities.</td><td>GBDT / small MLP light ranker; GPU model server (Triton / TorchServe) for the heavy ranker.</td><td>Loaded model weights only.</td></tr>
+  <tr><td><strong>Online feature store</strong></td><td>Returns user and item features in &lt;10 ms.</td><td>Redis / Cassandra / DynamoDB fed by batch bulk loads + Flink.</td><td>Latest feature values per user and item.</td></tr>
+  <tr><td><strong>Kafka + Spark / Flink + offline store</strong></td><td>Turns impressions and outcomes into live counters and point-in-time training tables.</td><td>Kafka; Flink for seconds-fresh windows; Spark on Hive / Iceberg; a write-once feature DSL (Chronon / Tecton).</td><td>Raw event log; historical feature snapshots; labeled training sets.</td></tr>
+  <tr><td><strong>Training, registry &amp; index build</strong></td><td>Retrains towers and rankers, gates them offline, rebuilds the ANN index.</td><td>Scheduled GPU jobs (Airflow / Kubeflow), Spark / Ray batch embedding, model registry on S3.</td><td>Versioned weights, embeddings, indexes, eval reports.</td></tr>
+  <tr><td><strong>Monitoring &amp; A/B</strong></td><td>Catches skew, drift, latency, and experiment bugs.</td><td>Metrics + experiment platform with stable user-level assignment.</td><td>Dashboards, experiment assignments, guardrail metrics.</td></tr>
+  </tbody></table></div>
+
+  <h3>1. Life of a request: what runs, what gets logged, and why</h3>
+  <p>Trace one request—<em>a user opens their home feed at 9:02 AM</em>. Step numbers match the circles on the diagram; rough latency budget in brackets.</p>
+  <ol class="framework-list">
+    <li><strong>Request in (<code>Client UI</code> → <code>LB / API</code> → <code>Rec Service</code>):</strong> Auth runs, a <code>request_id</code> is created, and the Rec Service checks the Redis cache (a back-button or page-2 request can be answered immediately). Otherwise it starts the funnel with a hard deadline of ~150 ms p99.</li>
+    <li><strong>Parallel retrieval [~30 ms]:</strong> The query tower embeds the user (using their recent actions from the online store) and the ANN index returns ~300 items; the follow graph adds ~100 items from followed creators or sellers; the fresh pool adds ~50 items published in the last hour; the ads index adds ~30 eligible ads that pass a relevance floor. Each source has its own quota and timeout—if one is slow, the request continues with the others.</li>
+    <li><strong>Merge, dedup &amp; filter [~5 ms]:</strong> ~480 candidates become ~400 after removing duplicates, items seen in the last 7 days (Bloom filter), items already purchased or hidden, out-of-stock or expired items, region/age restrictions, and blocked sources. Filtering <em>before</em> ranking saves GPU time.</li>
+    <li><strong>Feature hydration &amp; ranking [~15 + 50 ms]:</strong> One batched read pulls the user’s features once and the 400 items’ features from the online store (a 29-day batch counter plus today’s live counter); request-time features like query–title overlap, distance, and time of day are computed in process. A light ranker trims to ~150, then the heavy ranker encodes the user’s action sequence <em>once</em> and scores every item for calibrated <code>pClick</code>, <code>pConvert</code> (purchase, save, or long watch), and <code>pHide</code>.</li>
+    <li><strong>Re-rank &amp; respond [~10 ms]:</strong> Scores are combined into one utility (for example <code>pConvert + 0.1·pClick − 2·pHide</code>), ads are blended by <code>bid × pCTR × pCVR</code>, MMR caps repeats from one creator or seller, and 1–2 of 20 slots go to exploration for cold items. The slate is returned and cached. If the heavy ranker misses its deadline, the service falls back to light-ranker scores or the precomputed list rather than failing.</li>
+    <li><strong>Log everything needed to learn (<code>Rec Service</code> → <code>Kafka</code>):</strong> The impression event records <code>request_id</code>, positions, model and index versions, each item’s source, exploration propensity, and the <em>exact feature values used</em> (log-and-wait). Clicks and conversions arrive later with the same <code>request_id</code>. Flink updates live counters within seconds; Spark joins impressions to labels only after the attribution window closes (minutes for clicks, days for purchases).</li>
+    <li><strong>Retrain &amp; deploy (<code>Training</code> → <code>Registry</code> → serving):</strong> The ranker retrains daily on a time-based split and must pass offline gates (NDCG, log loss, calibration, slice checks). The two-tower model retrains weekly; all item embeddings are re-encoded and a new ANN index is built. The new query tower and index ship <em>together</em> under one version, then go shadow → canary → A/B.</li>
+  </ol>
+
+  <p>What the impression and label logs look like for that request:</p>
+<pre>impression  req=9f2a  user=u7  ts=09:02:14  ranker=v311  tower+index=v42
+  pos 1  item_881 src=ann    pConv=0.041   pHide=0.006  features=[212 logged values]
+  pos 2  item_120 src=fresh  pConv=0.033   explore=true  propensity=0.04
+  pos 3  ad_77    src=ads    pCTR=0.021    eCPM=$4.10
+label       req=9f2a  item_881 click@09:03  purchase@day+2  (joined after the 7-day window)</pre>
+
+  <div class="clean-table-wrap"><table><thead><tr><th>Production failure scenario</th><th>What breaks</th><th>Fix</th></tr></thead><tbody>
+  <tr><td>New query tower deployed before the new index</td><td>Query and item vectors live in different spaces → retrieval returns junk</td><td>Version-lock tower and index; deploy and roll back as one unit.</td></tr>
+  <tr><td>One retrieval source or the heavy ranker is slow</td><td>Whole request blows the p99 budget</td><td>Per-source timeouts with partial results; fall back to light ranker or cached list.</td></tr>
+  <tr><td>Feature computed differently online vs. offline</td><td>Offline gains vanish or reverse in A/B</td><td>Log served features (log-and-wait) or a write-once DSL; run a continuous parity audit.</td></tr>
+  <tr><td>Training on labels that have not matured</td><td>Recent impressions look like negatives → model under-predicts conversions</td><td>Wait for the attribution window before labeling; treat late conversions explicitly.</td></tr>
+  <tr><td>Model only learns from what it already showed</td><td>Position bias and a rich-get-richer feedback loop</td><td>Log position and propensity; IPS or a position tower; keep a small exploration slice.</td></tr>
+  <tr><td>A viral item gets millions of lookups</td><td>One feature-store shard runs hot and slows every request</td><td>Cache hot item features in process; replicate hot keys.</td></tr>
+  </tbody></table></div>
+
+  <h3>2. Candidate retrieval &amp; the ID vs. content embedding dilemma</h3>
+  <p>A zero-ML baseline—recent posts from followed accounts/topics backfilled with locale-trending items—ships in days, validates logging, and sets the latency floor. Once personalized discovery beyond the explicit graph is needed, scoring 10 million items at 0.1 ms each would take 16 minutes—so, following <a href="https://eugeneyan.com/writing/system-design-for-discovery" target="_blank" rel="noopener">Eugene Yan’s discovery funnel</a>, retrieve ~500 candidates in parallel using fast sources (<button type="button" class="concept-term" data-tip="two-tower">two-tower ANN retrieval</button>, follow-graph lookups, lexical/geo filters, co-engagement graphs, and a dedicated fresh-item pool) before running a heavy ranker. Allocate each source’s candidate quota by marginal <code>Recall@500</code> per millisecond: downstream rankers can never recover an item that retrieval missed.</p>
+
+  <p>Inside the item tower, the trade-off between <strong><button type="button" class="concept-term" data-tip="id-vs-content">ID embeddings vs. content embeddings</button></strong> comes down to <em>catalog churn and interaction density</em>:</p>
+  <ul>
+    <li><strong>When ID embeddings shine:</strong> Low-churn, dense-engagement catalogs (Netflix shows, Spotify tracks, evergreen e-commerce SKUs, top creators). Once <code>item_8492</code> has 50,000 interactions, a dedicated 64-d lookup vector captures collaborative nuances—humor, pacing, subtle quality—that no text or image encoder can infer from metadata alone.</li>
+    <li><strong>When content/multimodal embeddings shine:</strong> High-churn or long-tail feeds (breaking news with a 6-hour lifespan, fresh job listings, classifieds, new short-form videos) where 70% of impressions hit items under 24 hours old. Pure ID tables initialize cold items to zeros/noise, starving them of retrieval recall.</li>
+    <li><strong>How combining both goes wrong (and how to fix it):</strong> If you naively sum or concatenate <code>ID_vec + Content_vec</code>, historical logs are dominated by popular warm items, so the network tends to memorize <code>ID_vec</code> and under-train the content weights. A common way to prevent this is <button type="button" class="concept-term" data-tip="id-dropout">ID dropout &amp; frequency thresholds</button>: only mint dedicated ID rows after <em>K</em> interactions, randomly mask <code>item_id → &lt;UNK&gt;</code> on 15–30% of training steps so content features stay predictive (as in <a href="https://www.linkedin.com/blog/engineering/ai/rebuilding-linkedins-follows-recommendations-with-llm-based-semantic-retrieval-and-ranking" target="_blank" rel="noopener">LinkedIn’s LLM-based Follows</a>), and avoid modulo <button type="button" class="concept-term" data-tip="hash-collisions">hash-trick collisions</button> using expiring collisionless tables like <a href="https://arxiv.org/abs/2209.07663" target="_blank" rel="noopener">ByteDance’s Monolith</a>.</li>
+  </ul>
+
+  <h3>3. Choosing a loss for retrieval embeddings</h3>
+  <p>Classic pairwise contrastive loss or triplet margin loss <code>max(0, d(u, v+) − d(u, v−) + m)</code> runs into a practical training bottleneck: once ~90% of random negatives sit safely past margin <code>m</code>, most of the batch produces <strong>zero gradient</strong>, stalling learning unless you maintain careful online hard-negative mining. Because of this, most production retrievers use <strong>multi-class in-batch softmax (InfoNCE)</strong>: in a batch of <code>B = 2,048</code> positive pairs, computing <code>U @ V.T</code> contrasts each user against 2,047 negatives at once and naturally concentrates gradient on whichever distractors currently score highest.</p>
+
+  <p>Three practical trade-offs come up when tuning InfoNCE. First, naive in-batch softmax penalizes popular items unfairly because hits appear as negatives in almost every batch; this is handled with <button type="button" class="concept-term" data-tip="inbatch-logq">in-batch negatives + log-Q correction</button> plus 2–4 mined hard negatives per row (items ranked top-50 by the current retriever that weren’t clicked, as in <a href="https://airbnb.tech/ai-ml/embedding-based-retrieval-for-airbnb-search/" target="_blank" rel="noopener">Airbnb’s search retrieval</a>, while filtering out other items the user also liked). Second, if users routinely engage with several items in the same batch, switching softmax to independent pairwise sigmoid loss (<code>SigLIP</code>-style BCE) keeps valid co-positives from pushing each other down. Third, there is a deliberate choice between <strong>cosine vs. raw dot product</strong>: L2-normalized cosine + temperature <code>τ</code> removes vector length so popularity doesn’t dominate similarity (useful for search and tail coverage), whereas unnormalized dot product lets <code>‖v‖</code> act as a global item-quality prior. Tracking the singular-value spread of learned vectors also catches <button type="button" class="concept-term" data-tip="embedding-collapse">embedding collapse</button> early (<a href="https://blog.reachsumit.com/posts/2024/11/embedding-collapse-recsys/" target="_blank" rel="noopener">Sumit’s Diary</a>).</p>
+
+  <h3>4. Feature stores: avoiding online–offline skew &amp; picking freshness tiers</h3>
+  <p>A frequent cause of regressions between offline validation and online A/B tests is <strong>online–offline skew</strong>: offline training computes a Spark SQL window over historical Hive tables, online serving re-implements the same counter in Go + Redis, and small differences in null defaults, timezones, or window boundaries shift the feature distribution. As documented in <a href="https://airbnb.tech/opensource/chronon/" target="_blank" rel="noopener">Airbnb’s Chronon architecture</a>, there are two main ways to prevent skew:</p>
+  <ol class="framework-list">
+    <li><strong>Log-and-Wait (Request-Time Feature Logging):</strong> When the online ranker fetches features from Redis at 10:02:14 AM to score 500 items, write that exact feature vector to Kafka alongside <code>request_id</code>. Offline training joins those logged snapshots with matured labels (accounting for attribution windows—minutes for clicks, days for applications or purchases). <em>Pros:</em> eliminates time-travel leakage and code skew. <em>Cons:</em> no historical backfill—a brand-new feature has to run in production for weeks before enough training data accumulates.</li>
+    <li><strong>Declarative Write-Once Feature Platform (<button type="button" class="concept-term" data-tip="chronon-skew">Chronon / Tecton unified DSL</button>):</strong> Define each transformation <em>once</em> in Python/SQL; the platform compiles that single spec into both Spark <button type="button" class="concept-term" data-tip="pit-joins">point-in-time historical joins</button> (enabling immediate 1-year backfills for new feature experiments) and stateful Flink streaming jobs writing into Redis/DynamoDB, while running a continuous 1% parity audit comparing live logged values against offline backfills.</li>
+  </ol>
+
+  <p>There is also a cost–freshness trade-off across features. Continuous Flink jobs backed by SSD RocksDB state and high-write Redis clusters are typically 3–5× more expensive to operate than nightly Spark jobs (<a href="https://eugeneyan.com/writing/real-time-recommendations" target="_blank" rel="noopener">Eugene Yan’s real-time ML guide</a>). A practical pattern is placing each feature on the cheapest tier that preserves its signal, and using <button type="button" class="concept-term" data-tip="tiled-windows">tiled windows</button> (summing a 29-day nightly batch counter with today’s live Flink counter) rather than holding 30 days of raw events in streaming RAM:</p>
+
+  <div class="clean-table-wrap"><table><thead><tr><th>Freshness tier &amp; plumbing</th><th>Concrete features that belong here</th><th>Latency, cost &amp; failure trade-off</th></tr></thead><tbody>
+  <tr><td><strong>Daily batch</strong><br>Spark/Iceberg → bulk load to online KV</td><td>90-day category affinities, creator quality scores, graph embeddings, lifetime purchase rates, static item content embeddings.</td><td>Cheapest compute &amp; arbitrarily big multi-table joins; up to 24h stale (misses sudden in-session pivots).</td></tr>
+  <tr><td><strong>Hourly micro-batch</strong><br>Scheduled Spark / incremental SQL</td><td>Regional trending pools, ad campaign budget pacing multipliers, 24h rolling item CTR priors with Laplace smoothing.</td><td>Simple retryable ops without 24/7 Flink state overhead; misses minute-by-minute viral spikes.</td></tr>
+  <tr><td><strong>Streaming nearline (1–15s)</strong><br>Kafka → Flink → Redis / RocksDB</td><td><code>user_last_20_clicked_ids</code>, in-session category counts, <code>item_impressions_15m</code>, live cart contents, 5-min fraud velocity.</td><td>Captures live session intent &amp; breaking trends; higher state-checkpoint cost and Redis write amplification, so windows are kept short.</td></tr>
+  <tr><td><strong>Request-time on-the-fly (0s)</strong><br>Computed inside Ranker CPU/GPU</td><td>Haversine distance from live GPS, time-of-day, query-title token overlap, <code>price / user_avg_spend</code>, live user×item dot products.</td><td>Zero staleness and enables true query×item crosses; directly eats into your 150 ms p99 serving budget.</td></tr>
+  </tbody></table></div>
+
+  <h3>5. Heavy ranking, multi-task utility &amp; ads auction calibration</h3>
+  <p>With ~500 candidates hydrated (pruned through a fast GBDT/MLP light ranker first only if sequence math blows your SLA, as in <a href="https://www.linkedin.com/blog/engineering/feed/engineering-the-next-generation-of-linkedins-feed" target="_blank" rel="noopener">LinkedIn’s Feed</a>), the heavy ranker jointly scores user, context, and item. Combine explicit <button type="button" class="concept-term" data-tip="dcnv2">DCNv2 feature crosses</button> with a short live-action Transformer (<a href="https://arxiv.org/abs/2306.00248" target="_blank" rel="noopener">Pinterest’s TransAct</a>, <a href="https://airbnb.tech/ai-ml/personalizing-airbnb-search-by-learning-from-the-guest-journey/" target="_blank" rel="noopener">Airbnb’s guest journey</a>) whose user-sequence representation is computed <em>once per request</em> and broadcast across all 500 items—or evaluate whether <button type="button" class="concept-term" data-tip="semantic-ids">Semantic IDs &amp; generative recommenders</button> (<a href="https://netflixtechblog.com/genrec-towards-llm-native-recommendation-at-netflix-f20be6f643e3" target="_blank" rel="noopener">Netflix GenRec</a>, <a href="https://arxiv.org/abs/2402.17152" target="_blank" rel="noopener">Meta HSTU</a>) justify their GPU serving footprint.</p>
+
+  <p>Because feeds balance competing behaviors—clicks, long dwell, saves, purchases, and hides—use pointwise cross-entropy heads routed through <button type="button" class="concept-term" data-tip="mmoe-seesaw">MMoE or PLE</button> (<a href="https://blog.reachsumit.com/posts/2024/01/multi-task-learning-recsys/" target="_blank" rel="noopener">Sumit’s multi-task deep dive</a>) so dense click gradients don’t corrupt sparse conversion or hide heads. To blend sponsored ads alongside organic items (<a href="https://www.uber.com/us/en/blog/transforming-ads-personalization/" target="_blank" rel="noopener">Uber’s Hetero-MMoE ads stack</a>), filter ads through a relevance floor <em>before</em> bidding, then merge in a common expected-value currency: <code>AdScore = bid × pCTR × pCVR − UX_penalty(pHide)</code>. <button type="button" class="concept-term" data-tip="auction-calibration">Auction calibration</button> is mandatory here: uncalibrated logits can still win on <code>NDCG</code> while mispricing millions in ad spend.</p>
+
+  <p>Finally, debias historical rank #1 visibility with <button type="button" class="concept-term" data-tip="ips-shallow-tower">IPS or a shallow position tower</button>, diversify the final 20-item slate with <button type="button" class="concept-term" data-tip="mmr-diversity">MMR</button> and marketplace supply/congestion caps, suppress repeats via a per-user <button type="button" class="concept-term" data-tip="bloom-filter">Bloom filter</button>, and reserve 2–5% contextual-bandit traffic (<a href="https://research.atspotify.com/2025/9/calibrated-recommendations-with-contextual-bandits-on-spotify-homepage" target="_blank" rel="noopener">Spotify homepage bandits</a>, <a href="https://eugeneyan.com/writing/bandits" target="_blank" rel="noopener">Eugene Yan’s bandit guide</a>) so cold items earn unbiased impressions.</p>
+
+  <div class="essay-qa">
+    <h3>Failure modes &amp; debugging</h3>
+    <p><strong>“Brand-new items almost never get shown—where is the bug?”</strong> Check four places in funnel order: (1) ID-only item tower with zero ID-dropout so cold items get useless vectors and lack a dedicated fresh-item retrieval pool; (2) ranker dominated by cumulative historical counters (<code>total_7d_clicks = 0</code>) instead of smoothed rates or content features; (3) no bandit exploration budget; or (4) stale hourly index lag.</p>
+    <p><strong>“Offline NDCG jumped +2%, so why did 30-day retention drop in A/B?”</strong> Suspect online–offline feature skew on a streaming counter first, then p99 latency timeouts triggering unpersonalized fallbacks, clickbait objective weights (<code>click</code> up while <code>hide</code>/bounce also rose), or offline replay rewarding the old ranker’s position bias.</p>
+  </div>
+
+  <aside class="design-reading"><h3>Recommended engineering reading</h3><p><a href="https://eugeneyan.com/writing/system-design-for-discovery" target="_blank" rel="noopener">Eugene Yan: Discovery Design</a> · <a href="https://airbnb.tech/opensource/chronon/" target="_blank" rel="noopener">Airbnb: Chronon Feature Platform</a> · <a href="https://airbnb.tech/ai-ml/embedding-based-retrieval-for-airbnb-search/" target="_blank" rel="noopener">Airbnb: EBR</a> · <a href="https://www.uber.com/us/en/blog/transforming-ads-personalization/" target="_blank" rel="noopener">Uber: Hetero-MMoE Ads</a></p></aside>
+</article>
+
+<article class="design-essay" id="scarce-labels">
+  <header class="essay-header">
+    <span class="essay-kicker">Reference Design 02 · Cold-Start Supervision, Distillation &amp; Selective Labels</span>
+    <h2>Bootstrapping an ML System from Scarce Labels</h2>
+    <p class="essay-lede">Suppose you need to classify 10 million transactions, merchants, or policy violations at 15 ms latency—starting with 150 labeled rows and expensive domain experts. Standard supervised training overfits immediately; model capacity has to scale with label volume while weak supervision, teacher distillation, and active learning expand the dataset without introducing censorship bias.</p>
+  </header>
+
+  <div class="arch-sketch">
+    <h3>High-level components</h3>
+    <dl>
+      <div><dt>Gold benchmark &amp; rubric</dt><dd>Held-out time/entity-split human test and calibration set built first so every noisy label source is measured honestly.</dd></div>
+      <div><dt>Noisy supervision sources</dt><dd>Offline LLM teacher (soft probabilities) and analyst rules combined via a correlation-aware label model.</dd></div>
+      <div><dt>Staged model &amp; distillation</dt><dd>Frozen-embedding linear/GBDT baseline on day 1, scaling through LoRA fine-tuning to a fast 10 ms distilled student.</dd></div>
+      <div><dt>Calibration &amp; thresholds</dt><dd>Platt or isotonic calibration on clean human data so serving cutoffs reflect real-world prevalence and error costs.</dd></div>
+      <div><dt>Active learning &amp; control slice</dt><dd>Uncertainty + diversity review queue plus a small randomized let-through group to keep blocked traffic observable.</dd></div>
+    </dl>
+  </div>
+
+  <h3>1. Lock a human benchmark first, then match model capacity to N</h3>
+  <p>A common mistake with only 150 expert labels is putting all of them into <code>model.fit()</code>, which leaves no clean benchmark to tell whether heuristic rules or synthetic labels actually help. Spending initial expert time writing clear labeling guidelines (checking annotator agreement with Cohen’s κ) and holding out a <strong>gold test + calibration set</strong> split by time or entity ensures every noisy training source is evaluated against clean human labels.</p>
+
+  <p>Model architecture usually scales with label volume across three regimes rather than jumping straight to end-to-end fine-tuning:</p>
+  <ul>
+    <li><strong>Regime 1 (~100–500 labels, Day 1):</strong> End-to-end fine-tuning a 300M encoder memorizes noise immediately. Freeze strong pretrained embeddings (<code>CLIP</code> or a dense text bi-encoder) + simple domain counters and fit an L2-regularized logistic probe or shallow LightGBM—shipping a working baseline in an afternoon (<a href="https://builders.ramp.com/post/industry_classification" target="_blank" rel="noopener">Ramp’s merchant taxonomy playbook</a>).</li>
+    <li><strong>Regime 2 (~2k–15k human + high-precision silver labels):</strong> Add LoRA / contrastive encoder fine-tuning so domain-specific phrases separate cleanly in embedding space.</li>
+    <li><strong>Regime 3 (~50k–200k+ teacher/weak labels):</strong> Distill into a compact 10 ms production student (GBDT or small DeBERTa/tiny encoder) that captures 95%+ of a slow frontier LLM’s accuracy at ~1/50th the serving cost.</li>
+  </ul>
+
+  <h3>2. Scaling noisy supervision &amp; distilling without amplifying errors</h3>
+  <p>To reach Regime 3 without waiting a year for human labels, combine offline <strong>LLM-as-Teacher annotation</strong> (structured JSON rubrics, prompt caching, and dropping low-margin disagreements across multi-prompt votes) with <button type="button" class="concept-term" data-tip="weak-supervision">programmatic weak supervision</button> (<a href="https://arxiv.org/abs/1711.10160" target="_blank" rel="noopener">Snorkel’s generative label model</a> weighting correlated regex/graph/SQL heuristics properly instead of naive majority voting).</p>
+
+  <p>Training the fast student with <button type="button" class="concept-term" data-tip="soft-distillation">soft-label distillation</button> (<code>KL</code> on temperature-scaled teacher probabilities for silver rows + up-weighted exact cross-entropy on gold human train rows) preserves borderline uncertainty that hard <code>0/1</code> pseudo-label cutoffs (<code>p &gt; 0.95</code>) throw away. Platt or isotonic calibration on the clean human calibration slice then aligns serving thresholds with real-world prevalence.</p>
+
+  <div class="clean-table-wrap"><table><thead><tr><th>Supervision lever</th><th>Shines when</th><th>Failure mode &amp; mitigation</th></tr></thead><tbody>
+  <tr><td>LLM teacher + soft distillation</td><td>Nuanced text/multimodal rubrics an offline frontier LLM already solves well.</td><td>Student inherits teacher blind spots → audit teacher slice precision against human gold labels first.</td></tr>
+  <tr><td>Weak supervision (Snorkel)</td><td>Analysts have high-precision keywords, IP/device graph rules, or SQL signals.</td><td>5 copycat rules outvote 1 independent rule → fit a correlation-aware label model, not majority vote.</td></tr>
+  <tr><td>Active learning (HITL)</td><td>Huge unlabeled stream with a trickle of SME hours (e.g., 300 reviews/week).</td><td>Pure uncertainty sampling chases gibberish outliers → combine cluster diversity + 5–10% random exploration.</td></tr>
+  <tr><td>Self-training / pseudo-labels</td><td>Strong initial model + millions of unlabeled in-domain records.</td><td>Early confident mistakes snowball → enforce class-balanced quotas and validate every round on human gold data.</td></tr>
+  </tbody></table></div>
+
+  <h3>3. Active learning &amp; defeating selective-label bias in production</h3>
+  <p>Once v1 ships, weekly expert labeling budgets can be routed using <button type="button" class="concept-term" data-tip="active-coreset">core-set diversity + uncertainty active learning</button>. In enforcement systems—fraud blocks, spam takedowns, credit declines—another major issue is <button type="button" class="concept-term" data-tip="selective-labels">selective-label (censorship) bias</button>, highlighted in <a href="https://stripe.dev/blog/how-we-built-it-stripe-radar" target="_blank" rel="noopener">Stripe Radar</a> and <a href="https://stripe.dev/blog/scaling-radar-fighting-fraud-with-agent-assisted-machine-learning" target="_blank" rel="noopener">agent-assisted risk pipelines</a>: once the model automatically blocks everything with <code>score &gt; 0.85</code>, you no longer observe whether blocked users would have paid honestly or charged back. Retraining v2 only on approved traffic blinds it to blocked patterns. Keeping a small, dollar-capped <strong>0.5–1% randomized let-through control group</strong> (or stratified human audit of blocked items) weighted by inverse propensity keeps precision tracking and v2 retraining unbiased.</p>
+
+  <div class="essay-qa">
+    <h3>Failure modes &amp; edge cases</h3>
+    <p><strong>“Abuse prevalence is 0.02% (1-in-5,000)—labeling 2,000 random rows for a gold test set finds zero positives.”</strong> Split traffic into three score buckets (high suspicion, medium, and random background), sample and human-label inside each bucket, then weight each bucket’s precision/recall by its actual share of total traffic (stratified importance sampling) to recover an unbiased real-traffic estimate.</p>
+  </div>
+
+  <aside class="design-reading"><h3>Recommended engineering reading</h3><p><a href="https://builders.ramp.com/post/industry_classification" target="_blank" rel="noopener">Ramp: Industry Classification</a> · <a href="https://stripe.dev/blog/how-we-built-it-stripe-radar" target="_blank" rel="noopener">Stripe: Building Radar</a> · <a href="https://stripe.dev/blog/scaling-radar-fighting-fraud-with-agent-assisted-machine-learning" target="_blank" rel="noopener">Stripe: Agent-Assisted Fraud ML</a> · <a href="https://arxiv.org/abs/1711.10160" target="_blank" rel="noopener">Snorkel Weak Supervision</a></p></aside>
+</article>

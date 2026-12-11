@@ -507,8 +507,6 @@ pre code { background: transparent; padding: 0; color: inherit; overflow-wrap: n
 
 /* Narrative blog-style ML Design essays & inline concept tooltips. */
 .design-reader { max-width: 850px; margin: 0 auto; font-size: 15.5px; line-height: 1.78; }
-.design-approach-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.approach-tabs { display: flex; align-items: center; gap: 6px; }
 .ai-coding-card {
   background: var(--card);
   border: 1px solid var(--line);
@@ -812,8 +810,11 @@ pre code { background: transparent; padding: 0; color: inherit; overflow-wrap: n
 @media (max-width: 640px) {
   .topbar-inner { padding: 8px 14px; gap: 6px 10px; }
   .brand { font-size: 14px; }
-  .topbar-right { width: 100%; justify-content: space-between; gap: 6px; }
-  .tabs { gap: 2px; }
+  .topbar-right { display: contents; }
+  .theme-toggle { order: 2; margin-left: auto; }
+  .tabs { order: 3; width: 100%; flex-wrap: nowrap; overflow-x: auto; gap: 2px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs a { white-space: nowrap; flex-shrink: 0; }
   .tabs a { padding: 5px 8px; font-size: 12.5px; }
   .theme-toggle { padding: 4px 8px; font-size: 12px; }
 

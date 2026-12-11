@@ -2204,7 +2204,7 @@
     "subgroup": "Agent architectures, tools & security",
     "q": "Managing agent context: keeping KV caches warm, compacting history, and memory?",
     "a": "Over a 20-turn task, what you put in the context window matters more than clever system-prompt wording. Three design choices make the biggest difference: **(1) keeping the top of the prompt unchanged** so GPU prefix KV caching hits 85–95% (cutting cost and wait time ~5–10×); **(2) offloading large tool outputs** behind file/table handles and summarizing older turns; and **(3) separating short-term context, task logs, and long-term user notes** so unverified guesses don't pollute future runs.",
-    "detail": "First, **keep prefix caching intact** (a key lesson from Manus): because attention works left-to-right, changing *even one token* near the start of the prompt—like putting a live second-by-second timestamp in the system prompt or dynamically adding/reordering tool schemas mid-run—throws away the cached GPU state for all 50,000 tokens after it. Keeping system instructions and tool definitions fixed and append-only preserves the cache. Second, **handles and compaction**: save huge tool outputs (like a 20,000-row SQL result or full web page) behind a short handle (`tbl_04`, `file_path`) so the model queries slices as needed, and summarize older turns once context hits ~60–70% full while keeping exact IDs, file paths, and constraints verbatim. Third, **separating three memory layers** avoids stale-state bugs: (1) current working context, (2) an append-only task log in Postgres for crash recovery and replay, and (3) long-term user/project notes saved as timestamped, editable key-value facts rather than auto-saved raw summaries in a permanent vector store.",
+    "detail": "First, **keep prefix caching intact** (a key lesson from Manus): because attention works left-to-right, changing *even one token* near the start of the prompt—like putting a live second-by-second timestamp in the system prompt or dynamically adding/reordering tool schemas mid-run—throws away the cached GPU state for all 50,000 tokens after it. Keeping system instructions and tool definitions fixed and append-only preserves the cache. Second, **disk artifacts and compaction**: when a SQL query or API call returns bulky data (like 20,000 rows or a full log dump), the host Tool Proxy writes it as a Parquet/CSV/JSON file into an S3-backed `/workspace/artifacts/` directory mounted into the sandbox VM and returns only a short receipt (`path`, `schema`, `row_count`, `5-row preview`) to the model—so Python or `duckdb` can query and join it on disk without bloating context, while S3 backing keeps the VM disposable across crashes or pauses. Summarize older turns once context hits ~60–70% full while keeping exact artifact paths, IDs, and constraints verbatim. Third, **separating three memory layers** avoids stale-state bugs: (1) current working context, (2) an append-only task log in Postgres for crash recovery and replay, and (3) long-term user/project notes saved as timestamped, editable key-value facts rather than auto-saved raw summaries in a permanent vector store.",
     "comparison": {
       "headers": [
         "Memory Tier",
@@ -2826,6 +2826,82 @@
       {
         "title": "Zheng et al.: Judging LLM-as-a-Judge (MT-Bench)",
         "url": "https://arxiv.org/abs/2306.05685"
+      }
+    ]
+  },
+  {
+    "group": "Applied AI, agents & evaluation",
+    "subgroup": "Error analysis, observability & evaluation",
+    "q": "Working with domain experts: inter-rater reliability, the kappa paradox, and handling disagreement?",
+    "a": "Expert-graded evals are only as good as expert agreement. Measure it with a chance-corrected metric (**Cohen's κ** for two raters, **Krippendorff's α** for more raters, missing labels, or ordinal scales), but when failures are rare also check agreement on the **failures themselves**, because raw agreement and even κ can be dominated by easy passes. Then diagnose each disagreement: an unclear guideline (fix the wording) or a genuine expert split (adjudicate or keep a soft label).",
+    "detail": "Raw percent agreement is padded when most cases are easy: two raters who mark everything 'safe' agree 97% of the time on a 97%-safe set. Chance-corrected metrics fix that, but under heavy imbalance Cohen's κ swings hard on a handful of cases (the **kappa paradox**), so high raw agreement can still give κ near 0. Gwet's AC1 stays stable under skew, but that stability can also hide raters who almost never agree on the rare failures. The most direct check is **failure-class (positive) agreement**: of the cases either rater flagged, what fraction did both flag (`2 · both / (flags_A + flags_B)`)? Calibrate on a slice where roughly half the cases are borderline or failing, so this number rests on enough failures to mean something. Then decide the cause of each disagreement: **(1) unclear guideline**, where raters read a rule differently, so rewrite it and add a borderline example; or **(2) genuine expert split**, common on borderline clinical or legal calls (in HealthBench, most physician disagreement was case-specific rather than tied to particular raters), so use senior adjudication, keep the split as a soft label, or let the rubric accept more than one valid approach.",
+    "comparison": {
+      "headers": [
+        "Agreement measure",
+        "Best use",
+        "Watch-out"
+      ],
+      "rows": [
+        [
+          "Raw % agreement",
+          "Quick sanity check",
+          "Padded by easy majority-class cases."
+        ],
+        [
+          "Cohen's κ / Fleiss' κ",
+          "2 (or a fixed number of) raters, reasonably balanced labels",
+          "Swings toward 0 under heavy skew (kappa paradox)."
+        ],
+        [
+          "Krippendorff's α",
+          "Many raters, missing labels, ordinal scales",
+          "Still affected by extreme skew."
+        ],
+        [
+          "Gwet's AC1",
+          "Stable headline number on skewed sets",
+          "Can look high even when raters rarely agree on failures."
+        ],
+        [
+          "Failure-class agreement",
+          "Rare-event safety and compliance checks",
+          "Needs enough flagged cases, so oversample failures."
+        ]
+      ]
+    },
+    "nuance": "Report raw agreement, one chance-corrected metric, and failure-class agreement together with the confusion matrix. Under heavy skew, any single number can mislead.",
+    "example": "On 200 responses, two physicians each flag 5 as unsafe but overlap on only 1. Raw agreement is 96%, Cohen's κ ≈ 0.18, Gwet's AC1 ≈ 0.96, and failure-class agreement is just 20%. Reviewing the 8 disagreements shows 5 came from unclear wording about when to mention emergency symptoms (fixed in v2) and 3 were legitimate differences in clinical style.",
+    "follow": "When two senior specialists still disagree on a borderline case after clarifying the rubric, when should you adjudicate to one hard label versus keeping a soft/pluralistic label?",
+    "sources": [
+      {
+        "title": "OpenAI: HealthBench",
+        "url": "https://arxiv.org/abs/2505.08775"
+      },
+      {
+        "title": "Hamel Husain: A Field Guide to Rapidly Improving AI Products",
+        "url": "https://hamel.dev/blog/posts/field-guide/"
+      }
+    ]
+  },
+  {
+    "group": "Applied AI, agents & evaluation",
+    "subgroup": "Error analysis, observability & evaluation",
+    "q": "How do you make AI eval numbers statistically trustworthy for launch decisions?",
+    "a": "Leaderboard averages mislead launch decisions in three ways: noisy LLM judges bias the pass rate, related test cases make naive error bars too narrow, and an overall average hides regressions on critical slices. The fixes: **bias-correct the judge score** (Rogan–Gladen, with intervals that include calibration uncertainty), **compare paired with clustered error bars**, and **gate on a sealed holdout, safety vetoes, and subgroups**.",
+    "detail": "Four practices make eval scores safe to act on. **(1) Correct for judge error:** with a judge's `TPR` and `TNR` measured on expert labels, adjust the observed pass rate with the **Rogan–Gladen estimator**, and build the confidence interval from both the test set and the small calibration set (Lee et al., 2025). **(2) Pair and cluster:** run candidate and baseline on the same cases and test the per-case differences (`x_A,i − x_B,i`) so shared case difficulty cancels; when several rubric items or repeated trials come from the same conversation or document, use **cluster-robust standard errors** (Miller, 2024), or intervals can be 1.5–3× too narrow. **(3) Protect the holdout:** iterate on a `dev` set and keep a sealed `release holdout` that is never used for tuning, refreshed periodically against leakage and saturation. **(4) Gate on vetoes and slices:** block launch if any safety veto fires or an important subgroup regresses, even when the average rises, and pin `(dataset_v, rubric_v, judge_v, model_v, harness_v)` so the decision can be audited.",
+    "formula": "\\hat{p}_{\\text{true}} = \\frac{p_{\\text{obs}} + \\text{TNR} - 1}{\\text{TPR} + \\text{TNR} - 1}",
+    "notation": "Requires \\(\\text{TPR} + \\text{TNR} > 1\\) and clamping to \\([0, 1]\\); confidence intervals should include sampling variance from both the eval set and the human calibration set.",
+    "nuance": "If a dataset oversamples rare critical failure modes (say 30% adversarial traps vs. 2% in production), report **both** the unweighted stress-slice pass rate (for safety gating) and the **base-rate-reweighted** pass rate (for expected real-world quality).",
+    "example": "A judge with `TPR = 0.90` and `TNR = 0.80` observes `p_obs = 0.76` on 500 runs. Plugging into Rogan–Gladen yields `p_true = (0.76 + 0.80 − 1) / (0.90 + 0.80 − 1) = 0.56 / 0.70 = 0.80`—four points higher than raw `p_obs`, with a paired, clustered 95% CI showing whether a +2.5% candidate lift clears noise.",
+    "follow": "Why does evaluating two models on the exact same 300 test cases with a paired test require far fewer samples than running them on two independent 300-case draws?",
+    "sources": [
+      {
+        "title": "Anthropic (Evan Miller): Adding Error Bars to Evals",
+        "url": "https://arxiv.org/abs/2411.00640"
+      },
+      {
+        "title": "Lee et al.: How to Correctly Report LLM-as-a-Judge Evaluations",
+        "url": "https://arxiv.org/abs/2511.21140"
       }
     ]
   },

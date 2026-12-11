@@ -56,7 +56,6 @@ function saveSolved(set) {
 
 let solved = loadSolved();
 let lcFilter = 'all';
-let designKind = 'ml';
 
 function renderFrameworkCards(kind, showTipHint = false) {
   const fw = COURSE.frameworks[kind];
@@ -159,7 +158,7 @@ const CONCEPT_TIPS = {
   },
   'codeact-tools': {
     title: 'CodeAct / Programmatic Tool Calling',
-    body: 'With standard JSON tool calls, pulling 20 tables and filtering rows takes 20 serial LLM turns and dumps megabytes of raw JSON into the prompt. With **CodeAct**, the LLM writes one 12-line Python/JS snippet calling typed tool functions inside a secure sandbox—loops and joins happen in container RAM, returning only the tiny final result to the context window.'
+    body: 'With standard JSON tool calls, pulling 20 tables and filtering rows takes 20 serial LLM turns and dumps megabytes of raw JSON into the prompt. With **CodeAct / Programmatic Tool Calling**, the model writes one short Python/JS script inside a sandbox calling typed stubs that talk to the host Tool Proxy—results stream directly into sandbox RAM or `/workspace/artifacts/*.parquet` on disk, so loops and joins happen locally and only the small printed summary enters the context window.'
   },
   'cli-vs-mcp': {
     title: 'CLI + Bash vs. MCP / JSON Schemas',
@@ -170,8 +169,8 @@ const CONCEPT_TIPS = {
     body: 'Instead of running the agent loop, credentials, and bash shell inside one container, separate **Brain** (stateless orchestrator calling the LLM), **Session** (append-only durable state log), and **Hands** (replaceable unprivileged sandbox VM). If the VM crashes, Brain spins up a fresh VM; if prompt injection runs `env` inside the VM, zero API keys exist there because authenticated RPCs go through an external proxy.'
   },
   'compaction-handles': {
-    title: 'Scoped Handles & Context Compaction',
-    body: 'Dumping a 20,000-row SQL result straight into an agent’s message history burns 200k tokens and drowns earlier instructions ("context rot"). Instead, tools store the result behind a typed handle (`table_ref = "tbl_04"`, `rows = 20,412`, `columns = [...]`) so the model queries slices/aggregates as needed, and older turns compact into structured state summaries while keeping raw IDs retrievable.'
+    title: 'Disk Artifacts (S3-Backed) & Context Compaction',
+    body: 'Dumping a 20,000-row SQL result straight into an agent’s message history burns 200k tokens and drowns earlier instructions ("context rot"). Instead, the host Tool Proxy writes bulky outputs as Parquet/CSV/JSON files into an S3-backed `/workspace/artifacts/` folder mounted in the sandbox VM, returning only a tiny receipt (`path`, `schema`, `row_count`, `5-row preview`) to context so Python or `duckdb` can query or join them on disk across turns—and older turns compact into summaries while keeping file paths and IDs verbatim.'
   },
   'constrained-decoding': {
     title: 'Constrained Decoding (CFG / FSM Masks)',
@@ -280,22 +279,27 @@ const CONCEPT_TIPS = {
   'deterministic-reconciliation': {
     title: 'Deterministic Reconciliation in Code',
     body: 'LLM generation should not be trusted to silently catch unit mismatches (`thousands` vs. `millions`), fiscal-calendar offsets, subtotal errors, or GAAP vs. non-GAAP discrepancies. Running plain Python validation rules over SQL outputs and extracted quotes before synthesis surfaces mismatches explicitly.'
+  },
+  'irr-metrics': {
+    title: 'Inter-Rater Agreement & the Kappa Paradox',
+    body: 'Raw percent agreement is padded by easy cases. **Cohen’s κ** corrects for chance with 2 raters; **Krippendorff’s α** handles more raters, missing labels, and ordinal scales. When failures are rare (say 3%), κ swings toward `0` on a handful of disagreements (**kappa paradox**), while **Gwet’s AC1** stays high, sometimes too high. The most direct check is agreement on the failures: `2 · both_flagged / (flags_A + flags_B)`.'
+  },
+  'rogan-gladen': {
+    title: 'Bias-Corrected Judge Scores (Rogan–Gladen)',
+    body: 'An imperfect LLM judge with measured `TPR` and `TNR` shifts the raw observed pass rate (`p_obs`). The **Rogan–Gladen** adjustment recovers an unbiased estimate: `p_true = (p_obs + TNR − 1) / (TPR + TNR − 1)`. Because `TPR` and `TNR` come from a finite human calibration set, confidence intervals should propagate uncertainty from both the test set and the calibration set.'
+  },
+  'eval-error-bars': {
+    title: 'Paired Eval Tests & Clustered Error Bars',
+    body: 'Comparing two models on the *exact same* eval cases with **paired differences** (`x_A,i − x_B,i`) cancels shared item difficulty and sharply boosts statistical power. Whenever multiple rubric items or repeated trials (`K`) share the same underlying conversation or document, compute **cluster-robust standard errors**—naive independent intervals can underestimate uncertainty by 1.5–3×.'
   }
 };
 
-function renderDesign() {
-  const activeKind = designKind === 'agent' ? 'agent' : 'ml';
-  const heading = activeKind === 'agent' ? 'Agent Design approach' : 'ML Design approach';
+function renderDesign(kind = 'ml') {
+  const heading = kind === 'agent' ? 'Agent Design approach' : 'ML Design approach';
   return `<div class="design-reader">
-    <div class="section-head design-approach-head">
-      <h2>${heading}</h2>
-      <div class="approach-tabs" role="tablist" aria-label="Design approach">
-        <button type="button" class="filter-btn ${activeKind === 'ml' ? 'active' : ''}" data-approach="ml" role="tab" aria-selected="${activeKind === 'ml'}">ML Design</button>
-        <button type="button" class="filter-btn ${activeKind === 'agent' ? 'active' : ''}" data-approach="agent" role="tab" aria-selected="${activeKind === 'agent'}">Agent Design</button>
-      </div>
-    </div>
-    ${renderFrameworkCards(activeKind, true)}
-    ${COURSE.designReferences}
+    <div class="section-head"><h2>${heading}</h2></div>
+    ${renderFrameworkCards(kind, true)}
+    ${COURSE.designReferences[kind]}
     <div id="concept-popover" class="concept-popover" role="dialog" aria-label="Concept explanation" hidden></div>
   </div>`;
 }
@@ -552,18 +556,19 @@ function renderCoding() {
 function render() {
   const requested = (location.hash.slice(1).split('/')[0] || 'design').toLowerCase();
   const tab = ['leetcode','practical'].includes(requested) ? 'coding' : requested;
-  const valid = ['design', 'theory', 'mlcoding', 'coding', 'pytorch'];
+  const valid = ['design', 'agent', 'theory', 'mlcoding', 'coding', 'pytorch'];
   const active = valid.includes(tab) ? tab : 'design';
 
   document.querySelectorAll('#nav-tabs a').forEach((a) => {
     a.classList.toggle('active', a.dataset.tab === active);
   });
 
-  if (active === 'design') $('#app').innerHTML = renderDesign();
+  if (active === 'design') $('#app').innerHTML = renderDesign('ml');
+  else if (active === 'agent') $('#app').innerHTML = renderDesign('agent');
   else if (active === 'coding') $('#app').innerHTML = renderCoding();
   else if (active === 'pytorch' || active === 'mlcoding') $('#app').innerHTML = renderMLCoding();
   else if (active === 'theory') $('#app').innerHTML = renderTheory();
-  const sectionId = ['theory', 'design'].includes(active) ? location.hash.split('/')[1] : null;
+  const sectionId = ['theory', 'design', 'agent'].includes(active) ? location.hash.split('/')[1] : null;
   const section = sectionId ? document.getElementById(sectionId) : null;
   if (section) section.scrollIntoView();
   else window.scrollTo(0, 0);
@@ -656,12 +661,6 @@ document.addEventListener('click', (e) => {
   }
   if (activeTipBtn && !e.target.closest?.('#concept-popover')) {
     closeConceptTip();
-  }
-  const approachBtn = e.target.closest?.('[data-approach]');
-  if (approachBtn) {
-    designKind = approachBtn.dataset.approach === 'agent' ? 'agent' : 'ml';
-    $('#app').innerHTML = renderDesign();
-    return;
   }
   const jump = e.target.closest('[data-design-jump]');
   if (jump) {
