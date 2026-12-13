@@ -2813,11 +2813,35 @@
   {
     "group": "Applied AI, agents & evaluation",
     "subgroup": "Error analysis, observability & evaluation",
-    "q": "How do you validate an LLM judge?",
-    "a": "Treat an LLM judge like a noisy classifier that must be calibrated against held-out human labels: audit **true positive rate (TPR)** and **true negative rate (TNR)** separately, control for **position, verbosity, and self-preference bias**, and freeze the grader version before comparing models.",
-    "detail": "Raw overall accuracy hides dangerous asymmetry—a judge that passes 95% of good runs (high TPR) but also passes 40% of broken runs (60% TNR) will rubber-stamp regressions. Validate every binary judge on 50–100 human-labeled traces, inspect its reasoning on every false positive and false negative to refine borderline rules, and use TPR/TNR to correct raw observed pass rates (`p_obs = p_true · TPR + (1 − p_true) · (1 − TNR)`). On pairwise comparisons, blind model names and swap A/B order to cancel position bias, watch for verbosity and same-family self-preference bias, and re-audit periodically as prompts and traffic drift.",
-    "example": "A judge rewards a polished, verbose memo that omits a required caveat. Auditing TNR against 80 human-labeled traces exposes a 55% false-pass rate on that failure mode, leading to a stricter borderline example and a deterministic check for required fields.",
-    "follow": "How does a judge with 92% TPR and 80% TNR distort observed pass rates when true model quality moves from 70% to 85%—and what changes when the judge and candidate share the same model family?",
+    "q": "How do you design and validate an LLM judge (scales, biases & calibration)?",
+    "a": "Default to **decomposed binary (`PASS / FAIL`) pointwise checks** (reserving **3-level `FAIL / PARTIAL / PASS`** only for tightly anchored holistic dimensions, never safety rules), actively control **position, verbosity, self-preference, and verdict-first biases**, and calibrate each judge on 50–100 human-labeled traces by auditing **TPR and TNR** separately.",
+    "detail": "Good judge design combines three decisions: **(1) Scoring scale:** decomposing a requirement into 3–8 atomic binary sub-checks yields granular scores (e.g., 4/5 passed) with far higher inter-rater reliability than 1–5 Likert scales, which collapse into central-tendency noise. A 3-level (`FAIL / PARTIAL / PASS`) scale is occasionally useful for gradated reasoning or tone if `PARTIAL` has explicit concrete anchors, while safety and compliance checks stay strictly binary. **(2) Controlling systematic biases:** *pointwise* rubrics eliminate order effects; on *pairwise* A/B checks, always double-swap `(A, B)` and `(B, A)` and treat flips as ties (~20–25% of pairwise verdicts can flip from position alone). Counter *verbosity bias* with conciseness checks or length-controlled audits, counter *self-preference* with a cross-family judge (or small panel) and blinded names, and prevent *halo/verdict-first bias* by requiring `evidence_quote` + reasoning before the verdict at `temperature = 0`. **(3) Calibration:** audit `TPR` and `TNR` separately against 50–100 human labels, inspect every mismatch to refine borderline examples, freeze the judge version, and correct raw pass rates via Rogan–Gladen.",
+    "comparison": {
+      "headers": [
+        "Judge Format",
+        "Strengths",
+        "Main Bias / Risk & Fix"
+      ],
+      "rows": [
+        [
+          "Pointwise Binary (`PASS / FAIL`)",
+          "Highest IRR, zero order bias, clean CI gates, granular via sub-checks",
+          "Leniency drift → audit TPR/TNR on human gold set and freeze version."
+        ],
+        [
+          "Pointwise 3-Level (`FAIL / PARTIAL / PASS`)",
+          "Captures partial credit on multi-step reasoning or holistic tone",
+          "`PARTIAL` becomes a vague middle bucket → define strict anchors; never use for safety."
+        ],
+        [
+          "Pairwise A/B (`A vs. B`)",
+          "Sensitive to subtle relative quality and style improvements",
+          "Position + verbosity bias → double-swap `(A,B)`/`(B,A)` (flips = tie) and blind names."
+        ]
+      ]
+    },
+    "example": "A pairwise judge picks Candidate A over B on 68% of prompts, but after double-swapping `(A, B)` and `(B, A)` 22% flip to ties and length control reveals A was simply 40% longer—exposing verbosity and position bias before launch.",
+    "follow": "When should you use a cross-family judge (or multi-model judge panel) instead of using the same model family you are fine-tuning?",
     "sources": [
       {
         "title": "Eugene Yan: Evaluating the Effectiveness of LLM-Evaluators",

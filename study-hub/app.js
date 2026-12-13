@@ -291,6 +291,10 @@ const CONCEPT_TIPS = {
   'eval-error-bars': {
     title: 'Paired Eval Tests & Clustered Error Bars',
     body: 'Comparing two models on the *exact same* eval cases with **paired differences** (`x_A,i − x_B,i`) cancels shared item difficulty and sharply boosts statistical power. Whenever multiple rubric items or repeated trials (`K`) share the same underlying conversation or document, compute **cluster-robust standard errors**—naive independent intervals can underestimate uncertainty by 1.5–3×.'
+  },
+  'judge-biases': {
+    title: 'LLM Judge Biases & Scoring Scales',
+    body: 'LLM judges show four systematic biases: **position bias** in pairwise checks (fix by double-swapping `(A, B)` and `(B, A)`, counting flips as ties), **verbosity bias** (add conciseness rules / length checks), **self-preference** (use a cross-family judge and blind model names), and **verdict-first halo bleed** (require evidence quotes + reasoning *before* the verdict on atomic binary checks; reserve 3-level `FAIL / PARTIAL / PASS` strictly for anchored holistic criteria, never safety rules).'
   }
 };
 
